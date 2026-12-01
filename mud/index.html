@@ -47,9 +47,9 @@ button,input,select{font:inherit}
     if (h > 23 || mi > 59) return null;
     return h * 60 + mi;
   }
-  function hm(mins, ampm) {
+  function hm(mins, ampm, trunc) {
     if (mins == null || !isFinite(mins)) return "–";
-    let t = Math.round(mins), day = 0;
+    let t = trunc ? Math.floor(mins + 1e-9) : Math.round(mins), day = 0;
     while (t >= 1440) { t -= 1440; day++; }
     while (t < 0) { t += 1440; day--; }
     const h = Math.floor(t / 60), m = t % 60;
@@ -64,21 +64,30 @@ button,input,select{font:inherit}
     return h > 0 ? h + " h " + String(m).padStart(2, "0") + " min" : m + " min";
   }
 
-  // Brine (NaCl) — salt kg/m3 as a function of density, fitted to the two sheet end points
-  // (1006 -> 8.56, 1162 -> 251). Freeze point from standard NaCl-water data by wt%.
-  const BA = 1.4220, BB = 0.000787;
-  const saltOf = (rho) => { const d = rho - 1000; return d <= 0 ? 0 : BA * d + BB * d * d; };
-  const rhoOf = (salt) => { if (salt <= 0) return 1000; return 1000 + (-BA + Math.sqrt(BA * BA + 4 * BB * salt)) / (2 * BB); };
-  const FREEZE = [[0,0],[1,-0.59],[2,-1.19],[4,-2.41],[6,-3.67],[8,-4.99],[10,-6.56],[12,-8.18],[14,-9.94],[16,-11.89],[18,-14.04],[20,-16.46],[22,-19.19],[23.3,-21.1]];
-  function freezeOf(rho) {
-    const wt = rho > 0 ? saltOf(rho) / rho * 100 : 0;
-    if (wt >= 23.3) return -21.1;
-    for (let i = 1; i < FREEZE.length; i++) if (wt <= FREEZE[i][0]) {
-      const a = FREEZE[i - 1], b = FREEZE[i];
-      return a[1] + (b[1] - a[1]) * (wt - a[0]) / (b[0] - a[0]);
+  // Brine table copied from the sheet: density kg/m3 | salt kg/m3 | freeze point °C.
+  const BRINE = [[1000,0,0],[1006,8.56,-0.6],[1012,17.12,-1.2],[1018,25.68,-1.8],[1030,45.65,-2.1],[1036,54.21,-3.1],[1042,62.77,-3.7],[1054,79.89,-4.4],[1060,88.88,-5.1],[1066,99.86,-5.8],[1072,108.42,-6.6],[1078,116.98,-7.4],[1090,134.1,-8.2],[1096,144.09,-9.1],[1102,154.07,-9.9],[1114,174.04,-10.9],[1120,184.3,-11.9],[1126,194.02,-12.9],[1138,211.14,-14],[1144,222.12,-15.3],[1150,231.11,-16.5],[1162,251.00,-18.6]];
+  // linear interpolation between sheet rows (col: 1 = salt, 2 = freeze); extrapolates past 1162 on the last slope
+  function brineAt(rho, col) {
+    if (!(rho > 1000)) return 0;
+    for (let i = 1; i < BRINE.length; i++) if (rho <= BRINE[i][0]) {
+      const a = BRINE[i - 1], b = BRINE[i];
+      return a[col] + (b[col] - a[col]) * (rho - a[0]) / (b[0] - a[0]);
     }
-    return -21.1;
+    const a = BRINE[BRINE.length - 2], b = BRINE[BRINE.length - 1];
+    return b[col] + (b[col] - a[col]) * (rho - b[0]) / (b[0] - a[0]);
   }
+  const saltOf = (rho) => brineAt(rho, 1);
+  const freezeOf = (rho) => Math.max(-21.1, brineAt(rho, 2));
+  function rhoOf(salt) {
+    if (!(salt > 0)) return 1000;
+    for (let i = 1; i < BRINE.length; i++) if (salt <= BRINE[i][1]) {
+      const a = BRINE[i - 1], b = BRINE[i];
+      return a[0] + (b[0] - a[0]) * (salt - a[1]) / (b[1] - a[1]);
+    }
+    const a = BRINE[BRINE.length - 2], b = BRINE[BRINE.length - 1];
+    return b[0] + (b[0] - a[0]) * (salt - b[1]) / (b[1] - a[1]);
+  }
+  const rhu = (v, d) => { const f = Math.pow(10, d); return Math.round(v * f + 1e-9) / f; }; // round half up like the sheet
 
   function loadSkin() { try { const v = localStorage.getItem("rig770-skin"); if (v && SKINS[v]) return v; } catch (e) {} return "hud"; }
   function saveSkin(k) { try { localStorage.setItem("rig770-skin", k); } catch (e) {} }
@@ -88,14 +97,14 @@ button,input,select{font:inherit}
     blendBase: "840", blendTarget: "1150",
     bar: { w0:"1470", w1:"1650", v:"8", sg:"4100", sack:"40" },
     tri: [ { name:"Fluid 1", w:"1350", v:"8.8" }, { name:"Fluid 2", w:"950", v:"8" }, { name:"Fluid 3", w:"1280", v:"5" } ],
-    pm: { circ:"75", pump:"1.16", prem:"22", start:"12:10" },
-    kill: { tanks: [ { name:"P-mix tank", v:"38.0", heel:"12.0" }, { name:"Tank 7", v:"62.4", heel:"17.0" }, { name:"Tank 8", v:"61.2", heel:"16.5" }, { name:"Tank 9", v:"58.9", heel:"16.3" } ],
-      need:"140", rate:"0.707", pitStart:"22.8", pitT0:"02:15", pitStep:"10" },
-    tk: { tanks: [ { name:"Tank 2", v:"16.0", heel:"3.0" }, { name:"Tank 3", v:"17.5", heel:"3.0" }, { name:"Tank 4", v:"16.5", heel:"3.0" }, { name:"Tank 5", v:"16.0", heel:"3.0" }, { name:"Tank 6", v:"17.0", heel:"3.0" } ],
-      xfer:"1.5" },
-    cf: { rate:"0.65", vol:"75", circ:"75", pump:"1.16", start:"12:10" },
-    tote: { water:"50", totes:"10", end:"311", start:"117", vol:"56.4", rho:"1100",
-      b: [ { name:"Brine 1", w:"1100", v:"30" }, { name:"Brine 3", w:"1162", v:"20" }, { name:"Brine 2", w:"1040", v:"25" }, { name:"Brine 4", w:"1162", v:"15" } ] },
+    pm: { circ:"75", pump:"1.16", prem:"22", start:"12:10", rate:"0.70696", per10:"2.63", tankV:"22.18" },
+    kill: { pm: [ { name:"P-mix 1/4", a:"13.4", b:"2.8" }, { name:"P-mix 2/5", a:"19.3", b:"3.8" }, { name:"P-mix 3/6", a:"24.4", b:"4.5" } ], pmUse:"45.2",
+      tanks: [ { name:"Tank 7", v:"10" }, { name:"Tank 8", v:"20" }, { name:"Tank 9", v:"20" } ], heel:"10.5", other:"6.0",
+      rate:"0.70696", pitStart:"22.8", pitT0:"02:15", pitStep:"10" },
+    tk: { tanks: [ { name:"Tank 2", v:"0" }, { name:"Tank 3", v:"17" }, { name:"Tank 4", v:"14.3" }, { name:"Tank 5", v:"14.6" }, { name:"Tank 6", v:"24.9" } ],
+      transfer:"5.2", slug:"7", heel:"15" },
+    cf: { rate:"0.65", start:"02:15" },
+    tote: { water:"50", totes:"10", end:"311", start:"117", b13:"56", b24:"0", rho:"1100" },
     wp: { vol:"50", p2:"0.69", honda:"0.80" }
   });
 
@@ -225,35 +234,35 @@ button,input,select{font:inherit}
       state.d.tri.forEach((f) => { if (n(f.w) > 0 && n(f.v) > 0) { mass += n(f.w) * n(f.v); vol += n(f.v); } });
       C.triW = vol > 0 ? mass / vol : NaN; C.triV = vol;
     }
+    // 6. tank total (before 5, because T-usable uses it)
+    {
+      const t = state.d.tk; let tanks = 0;
+      t.tanks.forEach((x) => { tanks += n(x.v); });
+      C.tTanks = tanks;
+      C.tTot = tanks + n(t.transfer) + n(t.slug);
+      C.tUse = Math.max(0, C.tTot - n(t.heel));
+    }
     // 4. premix
     {
-      const p = state.d.pm, q = n(p.pump), t0 = parseHM(p.start);
-      C.pmPer10 = q * 10; C.pmPer5 = q * 5; C.pmMinPerM3 = q > 0 ? 1 / q : NaN; C.pmHr = q * 60;
-      C.pmCircMin = q > 0 ? n(p.circ) / q : NaN;
-      C.pmDoneMin = q > 0 ? n(p.prem) / q : NaN;
+      const p = state.d.pm, r = n(p.rate), t0 = parseHM(p.start);
+      C.pmPer10 = n(p.per10); C.pmPer5 = rhu(n(p.per10) / 2, 2);
+      C.pmMinPerM3 = r > 0 ? 1 / r : NaN; C.pmHr = r * 60;
+      C.pmCircMin = n(p.pump) > 0 ? n(p.circ) / n(p.pump) : NaN;
       C.pmT0 = t0;
     }
     // 5. kill mud / tank block
     {
-      const k = state.d.kill; let tot = 0, heel = 0;
-      k.tanks.forEach((t) => { tot += n(t.v); heel += n(t.heel); });
-      C.kTot = tot; C.kHeel = heel; C.kUse = Math.max(0, tot - heel);
-      C.kSurplus = C.kUse - n(k.need);
-      C.kPumpMin = n(k.rate) > 0 ? n(k.need) / n(k.rate) : NaN;
-    }
-    // 6. tank total
-    {
-      const t = state.d.tk; let tot = 0, heel = 0;
-      t.tanks.forEach((x) => { tot += n(x.v); heel += n(x.heel); });
-      C.tTot = tot; C.tHeel = heel; C.tUse = Math.max(0, tot - heel);
-      C.tAfter = C.tUse - n(t.xfer);
+      const k = state.d.kill; let a = 0, b = 0, tt = 0;
+      k.pm.forEach((x) => { a += n(x.a); b += n(x.b); });
+      k.tanks.forEach((x) => { tt += n(x.v); });
+      C.kA = a; C.kB = b; C.kPm = a + b; C.kPmUse = n(k.pmUse);
+      C.k79 = tt; C.k79Use = Math.max(0, tt - n(k.heel));
+      C.kT = C.kPmUse + C.k79Use + C.tUse + n(k.other);
     }
     // 7. centrifuge
     {
       const c = state.d.cf, r = n(c.rate), t0 = parseHM(c.start);
-      C.cfMin = r > 0 ? n(c.vol) / r : NaN;
-      C.cfCirc = n(c.pump) > 0 ? n(c.circ) / n(c.pump) : NaN;
-      C.cfTurn = C.cfCirc > 0 ? C.cfMin / C.cfCirc : NaN;
+      C.cfMin = r > 0 ? C.tTot / r : NaN;
       C.cfT0 = t0; C.cfEnd = t0 == null ? null : t0 + C.cfMin;
     }
     // 8. totes / brine
@@ -263,10 +272,10 @@ button,input,select{font:inherit}
       C.tGain = N * TOTE_GAIN; C.tVol = W + C.tGain; C.tKg = N * TOTE_KG;
       C.tConc = C.tVol > 0 ? C.tKg / C.tVol : NaN;
       C.tRho = rhoOf(C.tConc); C.tFz = freezeOf(C.tRho);
-      C.tNeed = has(t.end) && has(t.start) && n(t.vol) > 0 ? Math.max(0, (n(t.end) - n(t.start)) * n(t.vol) / TOTE_KG) : NaN;
+      C.bVol = n(t.b13) + n(t.b24);
+      C.tRaw = has(t.end) && has(t.start) && C.bVol > 0 ? Math.max(0, (n(t.end) - n(t.start)) * C.bVol / TOTE_KG) : NaN;
+      C.tNeed = isFinite(C.tRaw) ? Math.ceil(C.tRaw * 10 - 1e-9) / 10 : NaN;
       C.rSalt = saltOf(n(t.rho)); C.rFz = freezeOf(n(t.rho));
-      const bl = (a, b) => { const v = n(a.v) + n(b.v); const w = v > 0 ? (n(a.w) * n(a.v) + n(b.w) * n(b.v)) / v : NaN; return { v, w, salt: saltOf(w), fz: freezeOf(w) }; };
-      C.b13 = bl(t.b[0], t.b[1]); C.b24 = bl(t.b[2], t.b[3]);
     }
     // 9. water pumps
     {
@@ -340,110 +349,109 @@ button,input,select{font:inherit}
     // 4 premix
     {
       const p = state.d.pm;
-      const kids = [note("Premix pumped at the circulating rate. Rates come straight from the pump rate.")];
+      const kids = [note("Premix into the circulating system. The sheet's own numbers are shown beside each result.")];
       kids.push(row([ field("Circulating volume (m³)", "pm.circ", "75"), field("Pump rate (m³/min)", "pm.pump", "1.16") ]));
       kids.push(row([ field("Premix volume (m³)", "pm.prem", "22"), field("Start time (HH:MM)", "pm.start", "12:10", "time") ]));
-      kids.push(outLine("m³ per 10 min", fmt(C.pmPer10, 1)+" m³", "", true));
-      kids.push(outLine("m³ per 5 min", fmt(C.pmPer5, 1)+" m³"));
-      kids.push(outLine("min per m³", fmt(C.pmMinPerM3, 2)+" min"));
-      kids.push(outLine("m³ per hour", fmt(C.pmHr, 1)+" m³"));
-      kids.push(outLine("One circulation", dur(C.pmCircMin), fmt(C.pmCircMin, 1)+" min for "+fmt(n(p.circ), 0)+" m³"));
-      kids.push(outLine("Premix all pumped", dur(C.pmDoneMin), C.pmT0 == null ? "enter a start time" : "at "+hm(C.pmT0 + C.pmDoneMin), true));
-      const steps = [10, 20, 30, 40, 50, 60, 90, 120, 150, 180];
-      const rows = steps.map((m) => {
-        const vv = n(p.pump) * m, pv = Math.min(vv, n(p.prem));
-        return { warn: vv >= n(p.prem), cells:[ m < 60 ? m+" min" : (m/60)+" hr", C.pmT0 == null ? "–" : hm(C.pmT0 + m), fmt(vv, 1), fmt(pv, 1) ] };
+      kids.push(sub("Premix addition rate"));
+      kids.push(row([ field("m³ per 10 min (Gary's cell)", "pm.per10", "2.63"), field("Premix draw (m³/min)", "pm.rate", "0.70696") ]));
+      kids.push(outLine("m³ per 10 min", fmt(C.pmPer10, 2)+" m³", "sheet: 2.63 (Gary's cell)", true));
+      kids.push(outLine("m³ per 5 min", fmt(C.pmPer5, 2)+" m³", "sheet: 1.32 (Scottie's cell) = half of the 10 min", true));
+      kids.push(outLine("min per m³", fmt(C.pmMinPerM3, 2)+" min", "sheet: 1.41 = 1 ÷ draw rate", true));
+      kids.push(outLine("m³ per hour", fmt(C.pmHr, 2)+" m³", "sheet: 42.42 = draw rate × 60", true));
+      kids.push(outLine("One circulation", dur(C.pmCircMin), fmt(C.pmCircMin, 1)+" min for "+fmt(n(p.circ), 0)+" m³ at "+fmt(n(p.pump), 2)+" m³/min"));
+      kids.push(sub("Premix volume vs time"));
+      kids.push(row([ field("Premix volume at start (m³)", "pm.tankV", "22.18", "num") ]));
+      const r = n(p.rate), v0 = n(p.tankV);
+      const rows = [{ warn:false, cells:["Start", C.pmT0 == null ? "–" : hm(C.pmT0), fmt(v0, 2)] }];
+      [30, 60, 90, 120, 150, 180].forEach((m) => {
+        const vv = v0 - r * m;
+        rows.push({ warn: vv < 0, cells:[ m % 60 ? (m/60)+" hr" : (m/60)+" hr", C.pmT0 == null ? "–" : hm(C.pmT0 + m), fmt(vv, 1) ] });
       });
-      kids.push(sub("Premix vs time from start"));
-      kids.push(table(["Elapsed", "Clock", "Pumped m³", "Premix m³"], rows));
-      kids.push(note("Best interpretation: 'Pumped' is the total volume moved since the start; 'Premix' stops at the premix volume (orange = finished). The sheet's exact table columns were not fully readable."));
+      rows[1].cells[0] = "½ hr";
+      kids.push(table(["Elapsed", "Clock", "Premix m³"], rows));
+      kids.push(note("Sheet: 22.18, 1.0, −20.2, −41.4, −62.7, −83.9, −105.1 at 12:10, 12:40 … 15:10. Orange = below zero (the tank would be empty)."));
+      kids.push(note("Not reproduced by a formula: the 2.63 and 1.32 cells, and the 0.707 m³/min draw. I could not get them from 75, 1.16 and 22 with any simple combination, so they are inputs. 0.70696 is the draw that reproduces 42.42 m³/hr, 1.41 min/m³ and every row of the table."));
       wrap.appendChild(section("pm", "4 · Premix additions", "rates & timetable", kids));
     }
     // 5 kill mud / tank block
     {
       const k = state.d.kill;
-      const kids = [note("Kill mud tank block. Each tank: volume in it, and the heel you cannot pump (not usable).")];
-      k.tanks.forEach((t, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [t.name]), field("Volume (m³)", "kill.tanks."+i+".v", "0"), field("Not usable (m³)", "kill.tanks."+i+".heel", "0", "num") ], 3)));
-      kids.push(outLine("Total in tanks", fmt(C.kTot, 1)+" m³"));
-      kids.push(outLine("Not usable (heel)", fmt(C.kHeel, 1)+" m³"));
-      kids.push(outLine("T-usable", fmt(C.kUse, 1)+" m³", "sheet: 158.7", true));
-      kids.push(sub("Kill mud needed"));
-      kids.push(row([ field("Kill mud needed (m³)", "kill.need", "140"), field("Pump rate (m³/min)", "kill.rate", "0.707") ]));
-      kids.push(outLine(C.kSurplus >= 0 ? "Spare after kill" : "SHORT by", fmt(Math.abs(C.kSurplus), 1)+" m³", C.kSurplus >= 0 ? "usable minus needed" : "mix more before starting", true));
-      kids.push(outLine("Pump time", dur(C.kPumpMin)));
-      kids.push(sub("Tank volume vs time while pumping out"));
-      kids.push(row([ field("Tank volume now (m³)", "kill.pitStart", "22.8", "num"), field("Start time (HH:MM)", "kill.pitT0", "02:15", "time"), field("Step (min)", "kill.pitStep", "10") ], 3));
+      const kids = [note("Kill mud block. P-mix tank rows (two columns each), then tanks 7–9, then the totals.")];
+      kids.push(sub("P-mix tank"));
+      k.pm.forEach((t, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [t.name]), field("Column 1 (m³)", "kill.pm."+i+".a", "0", "num"), field("Column 2 (m³)", "kill.pm."+i+".b", "0", "num") ], 3)));
+      kids.push(outLine("Column totals", fmt(C.kA, 1)+" | "+fmt(C.kB, 1), "sheet: 57.1 | 11.1"));
+      kids.push(outLine("P-mix total", fmt(C.kPm, 1)+" m³", "sheet: 68.2 = 57.1 + 11.1", true));
+      kids.push(row([ field("P-mix usable (m³)", "kill.pmUse", "45.2", "num") ]));
+      kids.push(sub("Tanks 7–9"));
+      k.tanks.forEach((t, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [t.name]), field("Volume (m³)", "kill.tanks."+i+".v", "0", "num") ], 2)));
+      kids.push(row([ field("Not usable, HH-1 (m³)", "kill.heel", "10.5", "num") ]));
+      kids.push(outLine("Total tanks 7–9", fmt(C.k79, 1)+" m³", "sheet: 50", true));
+      kids.push(outLine("Usable tanks 7–9", fmt(C.k79Use, 1)+" m³", "sheet: 39.5", true));
+      kids.push(sub("T-usable"));
+      kids.push(row([ field("Other usable, not itemised (m³)", "kill.other", "6.0", "num") ]));
+      kids.push(outLine("T-usable", fmt(C.kT, 1)+" m³", "sheet: 158.7", true));
+      kids.push(note("T-usable = P-mix usable + usable tanks 7–9 + usable tanks 2–6 (section 6) + the 'other' box. The three parts add to 152.7, and the sheet's 158.7 needs 6.0 more that I can't find on the sheet, so that is an input. The sheet's 45.2 and 39.5 don't come from the columns either (57.1 − 11.1 = 46.0, 50 − 10 = 40), so P-mix usable and the HH-1 not-usable amount are inputs too."));
+      kids.push(sub("P-mix volume vs time"));
+      kids.push(row([ field("Volume now (m³)", "kill.pitStart", "22.8", "num"), field("Start time (HH:MM)", "kill.pitT0", "02:15", "time"), field("Step (min)", "kill.pitStep", "10") ], 3));
+      kids.push(row([ field("Draw (m³/min)", "kill.rate", "0.70696") ]));
       const t0 = parseHM(k.pitT0), step = n(k.pitStep), rate = n(k.rate);
       const rows = [];
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 7; i++) {
         const vv = n(k.pitStart) - rate * step * i;
-        rows.push({ warn: vv < 0, cells:[ t0 == null ? "–" : hm(t0 + step * i, true), fmt(vv, 1), vv < 0 ? "empty" : "" ] });
+        rows.push({ warn: vv < 0, cells:[ (step * i) + " min", t0 == null ? "–" : hm(t0 + step * i, true), fmt(vv, 1) ] });
       }
-      kids.push(table(["Time", "Volume m³", ""], rows));
+      kids.push(table(["Elapsed", "Time", "Volume m³"], rows));
       const emptyAt = rate > 0 ? n(k.pitStart) / rate : NaN;
-      kids.push(outLine("Tank empty at", t0 == null || !isFinite(emptyAt) ? "–" : hm(t0 + emptyAt, true), "in "+dur(emptyAt), true));
-      kids.push(note("Best interpretation: the sheet's 22.8, 15.7, 8.7, 1.6, −5.5 falls about 7.07 m³ every 10 min, so the table is volume = start − rate × time. 0.707 m³/min is worked back from those numbers. Tank names and the heel values are placeholders until I can see those cells; they add up to the sheet's 158.7."));
-      wrap.appendChild(section("kill", "5 · Kill mud / tank block", "tanks 7–9, P-mix", kids));
+      kids.push(outLine("Empty at", t0 == null || !isFinite(emptyAt) ? "–" : hm(t0 + emptyAt, true), "in "+dur(emptyAt), true));
+      kids.push(note("Sheet: 22.8, 15.7, 8.7, 1.6, −5.5, −12.5, −19.6 from 2:15 AM. Matches with a draw of 0.70696 m³/min, the same draw as the premix section."));
+      wrap.appendChild(section("kill", "5 · Kill mud / tank block", "P-mix, tanks 7–9", kids));
     }
     // 6 tank total
     {
       const t = state.d.tk;
-      const kids = [note("Active tanks 2–6. Volume in each, and what you cannot pump out.")];
-      t.tanks.forEach((x, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [x.name]), field("Volume (m³)", "tk.tanks."+i+".v", "0"), field("Not usable (m³)", "tk.tanks."+i+".heel", "0", "num") ], 3)));
-      kids.push(outLine("Total volume", fmt(C.tTot, 1)+" m³", "sheet: 83", true));
+      const kids = [note("Tanks 2–6, plus the transfer and slug volumes.")];
+      t.tanks.forEach((x, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [x.name]), field("Volume (m³)", "tk.tanks."+i+".v", "0", "num") ], 2)));
+      kids.push(row([ field("Transfer (m³)", "tk.transfer", "5.2", "num"), field("Slug (m³)", "tk.slug", "7", "num"), field("Not usable (m³)", "tk.heel", "15", "num") ], 3));
+      kids.push(outLine("Tanks 2–6", fmt(C.tTanks, 1)+" m³", "sheet tanks: 0, 17, 14.3, 14.6, 24.9"));
+      kids.push(outLine("Total volume", fmt(C.tTot, 1)+" m³", "sheet: 83 = tanks + transfer 5.2 + slug 7", true));
       kids.push(outLine("Usable", fmt(C.tUse, 1)+" m³", "sheet: 68", true));
-      kids.push(sub("Transfer / slug"));
-      kids.push(row([ field("Transfer or slug volume (m³)", "tk.xfer", "1.5") ]));
-      kids.push(outLine("Usable left after", fmt(C.tAfter, 1)+" m³", C.tAfter < 0 ? "not enough usable volume" : ""));
-      kids.push(note("Per-tank splits are examples that add up to the sheet's 83 and 68."));
+      kids.push(note("The total matches the sheet (70.8 + 5.2 + 7 = 83). The 15 m³ not usable is worked back from the sheet's usable 68, so it is an input."));
       wrap.appendChild(section("tk", "6 · Tank total volume", "tanks 2–6", kids));
     }
     // 7 centrifuge
     {
-      const c = state.d.cf;
-      const kids = [note("How long to run the centrifuge on a volume, against one circulation.")];
-      kids.push(row([ field("Centrifuge rate (m³/min)", "cf.rate", "0.65"), field("Volume to run (m³)", "cf.vol", "75") ]));
-      kids.push(row([ field("Circulating volume (m³)", "cf.circ", "75"), field("Pump rate (m³/min)", "cf.pump", "1.16") ]));
-      kids.push(row([ field("Start time (HH:MM)", "cf.start", "12:10", "time") ]));
-      kids.push(outLine("Total centrifuge time", fmt(C.cfMin, 0)+" min", dur(C.cfMin), true));
-      kids.push(outLine("One circulation", fmt(C.cfCirc, 0)+" min", dur(C.cfCirc)));
-      kids.push(outLine("Circulations while running", fmt(C.cfTurn, 2)));
-      kids.push(outLine("Start", C.cfT0 == null ? "–" : hm(C.cfT0)));
-      kids.push(outLine("End", C.cfEnd == null ? "–" : hm(C.cfEnd), "", true));
-      kids.push(note("Best interpretation of the sheet block: total minutes = volume ÷ 0.65, circ time = circulating volume ÷ pump rate, end = start + total."));
+      const kids = [note("Centrifuge the whole tank volume (section 6 total).")];
+      kids.push(row([ field("Centrifuge rate (m³/min)", "cf.rate", "0.65"), field("Start time (HH:MM)", "cf.start", "02:15", "time") ]));
+      kids.push(outLine("Volume", fmt(C.tTot, 1)+" m³", "total tank volume from section 6"));
+      kids.push(outLine("Total mins", fmt(C.cfMin, 8), "sheet: 127.69230769 = 83 ÷ 0.65", true));
+      const cm = Math.floor(C.cfMin + 1e-9);
+      kids.push(outLine("Circ time", isFinite(C.cfMin) ? Math.floor(cm / 60) + ":" + String(cm % 60).padStart(2, "0") : "–", "sheet: 2:07 (h:mm)", true));
+      kids.push(outLine("Start time", C.cfT0 == null ? "–" : hm(C.cfT0, true)));
+      kids.push(outLine("End circ", C.cfEnd == null ? "–" : hm(C.cfEnd, true, true), "sheet: 4:22 AM", true));
       wrap.appendChild(section("cf", "7 · Centrifuge", "run time", kids));
     }
     // 8 totes & brine
     {
       const t = state.d.tote;
-      const kids = [note("Salt totes: 1500 kg of salt per tote, each tote adds 0.6 m³ to the volume. Salt kg/m³ is per m³ of finished brine.")];
-      kids.push(sub("Mix totes into fresh water"));
+      const kids = [note("Tote = 1500 kg of salt. Each tote adds 0.6 m³ to the volume.")];
+      kids.push(sub("Totes into fresh water"));
       kids.push(row([ field("Fresh water (m³)", "tote.water", "50"), field("Totes", "tote.totes", "10") ]));
       kids.push(outLine("Volume gain", fmt(C.tGain, 1)+" m³", "sheet: 0.6 per tote", true));
-      kids.push(outLine("Final volume", fmt(C.tVol, 1)+" m³", "50 + 6 = 56 on the sheet"));
+      kids.push(outLine("Final volume", fmt(C.tVol, 1)+" m³", "50 + 6"));
       kids.push(outLine("Salt in brine", fmt(C.tConc, 0)+" kg/m³", "≈ "+fmt(C.tRho, 0)+" kg/m³ · freezes at "+fmt(C.tFz, 1)+" °C", true));
       if (C.tConc > 317) kids.push(note("⚠ Above about 317 kg/m³ the salt will not all dissolve."));
       kids.push(sub("Total tote to mix"));
-      kids.push(row([ field("End salt (kg/m³)", "tote.end", "311", "num"), field("Start salt (kg/m³)", "tote.start", "117", "num"), field("Volume (m³)", "tote.vol", "56.4") ], 3));
-      kids.push(outLine("Totes to mix", fmt(C.tNeed, 1), "(end − start) × volume ÷ 1500 · sheet: 7.3", true));
-      kids.push(note("At exactly 56 m³ this gives 7.2; 7.3 on the sheet fits a volume of about 56.4 (shown rounded to 56). I'm assuming that."));
+      kids.push(row([ field("End salt (kg/m³)", "tote.end", "311", "num"), field("Start salt (kg/m³)", "tote.start", "117", "num") ]));
+      kids.push(row([ field("Brine 1/3 (m³)", "tote.b13", "56", "num"), field("Brine 2/4 (m³)", "tote.b24", "0", "num") ]));
+      kids.push(outLine("Volume", fmt(C.bVol, 1)+" m³", "sheet: 56 = Brine 1/3 + Brine 2/4"));
+      kids.push(outLine("Totes", fmt(C.tNeed, 1), "sheet: 7.3", true));
+      kids.push(note("Totes = (end − start) × volume ÷ 1500 = "+fmt(C.tRaw, 2)+", rounded up to the next 0.1. Rounding up is what makes it 7.3 as on the sheet (plain rounding gives 7.2)."));
       kids.push(sub("Brine density → salt → freeze point"));
       kids.push(row([ field("Brine density (kg/m³)", "tote.rho", "1100") ]));
-      kids.push(outLine("Salt", fmt(C.rSalt, 1)+" kg/m³", "", true));
+      kids.push(outLine("Salt", fmt(C.rSalt, 1)+" kg/m³", "between the sheet's table rows", true));
       kids.push(outLine("Freeze point", fmt(C.rFz, 1)+" °C", "", true));
-      const rows = [1006, 1030, 1060, 1090, 1120, 1140, 1162].map((r) => ({ cells:[ String(r), fmt(saltOf(r), r < 1020 ? 2 : 0), fmt(freezeOf(r), 1) ] }));
-      kids.push(table(["Density kg/m³", "Salt kg/m³", "Freeze °C"], rows));
-      kids.push(note("Sheet end points: 1006 → 8.56 kg/m³, −0.6 °C and 1162 → 251, −18.6 °C. The salt curve is fitted to those two points; freeze points come from standard salt-water data. Here 1006 gives −0.5 and 1162 gives −18.6."));
-      kids.push(sub("Blend two brines"));
-      const bl = (title, a, b, r) => {
-        kids.push(note(title));
-        kids.push(row([ field(state.d.tote.b[a].name+" weight (kg/m³)", "tote.b."+a+".w", "1100"), field("Volume (m³)", "tote.b."+a+".v", "10") ]));
-        kids.push(row([ field(state.d.tote.b[b].name+" weight (kg/m³)", "tote.b."+b+".w", "1100"), field("Volume (m³)", "tote.b."+b+".v", "10") ]));
-        kids.push(outLine("Blend "+state.d.tote.b[a].name+" + "+state.d.tote.b[b].name, fmt(r.w, 0)+" kg/m³", fmt(r.v, 1)+" m³ · "+fmt(r.salt, 0)+" kg/m³ salt · freezes "+fmt(r.fz, 1)+" °C", true));
-      };
-      bl("Brine 1 / 3", 0, 1, C.b13);
-      bl("Brine 2 / 4", 2, 3, C.b24);
-      kids.push(note("Guess: the sheet's 'Brine 1/3' and '2/4' blocks read as two pairs of brines blended together. Their cells were not readable, so check this one against the sheet."));
+      kids.push(table(["Density kg/m³", "Salt kg/m³", "Freeze °C"], BRINE.slice(1).map((r) => ({ cells:[ String(r[0]), r[1].toFixed(2).replace(/0$/, "").replace(/\.$/, ""), r[2].toFixed(1) ] }))));
+      kids.push(note("Table copied from the sheet as read. The 1030 row (−2.1 °C) was marked unsure. Between rows the calculator interpolates; above 1162 it extends the last slope and stops at −21.1 °C."));
       wrap.appendChild(section("tote", "8 · Totes & brine", "salt, freeze point", kids));
     }
     // 9 water pumps
