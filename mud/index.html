@@ -37,7 +37,8 @@ button,input,select{font:inherit}
   const fmt = (v, d) => isFinite(v) ? v.toFixed(d) : "–";
   const fmtN = (v, d) => isFinite(v) ? v.toLocaleString("en-CA", { minimumFractionDigits:d, maximumFractionDigits:d }) : "–";
   const BARITE_SG = 4100; // kg/m3, implied by sheet (2410 kg for 1470->1650 in 8 m3)
-    const TOTE_KG = 1500, TOTE_GAIN = 0.6;
+    const TOTE_GAIN = 0.6;
+    const TOTE_KG_OPTIONS = ["1000","1100","1200","1300","1400","1500"];
 
   function parseHM(s) {
     const m = /^\s*(\d{1,2})\s*[:.hH]?\s*(\d{2})\s*$/.exec(String(s));
@@ -112,7 +113,7 @@ button,input,select{font:inherit}
       ]
     },
     cf: { rate:"0.65", start:"02:15" },
-    tote: { water:"50", totes:"10", end:"311", start:"117", b13:"56", b24:"0", rho:"1100" },
+    tote: { water:"50", totes:"10", end:"311", start:"117", b13:"56", b24:"0", rho:"1100", kg:"1500" },
     wp: { vol:"50", p2:"0.69", honda:"0.80" },
     mixes: [ { rows: [ { w:"", v:"" }, { w:"", v:"" } ] } ]
   });
@@ -120,6 +121,20 @@ button,input,select{font:inherit}
   const UNUSABLE_KEY = "rig770-mud-unusable";
   const VOL_KEY = "rig770-mud-tank-vol";
   const MIX_KEY = "rig770-mud-mixes";
+  const TOTE_KG_KEY = "rig770-mud-tote-kg";
+  function toteKgOf(obj) {
+    const v = n((obj && obj.tote && obj.tote.kg) || "1500");
+    return v > 0 ? v : 1500;
+  }
+  function saveToteKg() {
+    try { sessionStorage.setItem(TOTE_KG_KEY, String(state.d.tote.kg || "1500")); } catch (e) {}
+  }
+  function loadToteKg(obj) {
+    try {
+      const v = sessionStorage.getItem(TOTE_KG_KEY);
+      if (v && TOTE_KG_OPTIONS.indexOf(v) >= 0) obj.tote.kg = v;
+    } catch (e) {}
+  }
   const emptyMix = () => ({ rows: [ { w:"", v:"" }, { w:"", v:"" } ] });
   function saveMixes() {
     try { sessionStorage.setItem(MIX_KEY, JSON.stringify(state.d.mixes)); } catch (e) {}
@@ -178,6 +193,7 @@ button,input,select{font:inherit}
     applyMap(obj, loadJSON(localStorage, UNUSABLE_KEY), unusablePaths(obj));
     applyMap(obj, loadJSON(sessionStorage, VOL_KEY), Object.keys(volumeSnapshot(obj)));
     loadMixes(obj);
+    loadToteKg(obj);
   }
 
   const state = { skin: loadSkin(), d: DEF(), open: {}, editUnusable: false };
@@ -193,6 +209,7 @@ button,input,select{font:inherit}
     ks.reduce((o, k) => o[k], state.d)[last] = v;
     if (/\.v$/.test(path) && path.indexOf("tk.") === 0) saveVolumes();
     if (path.indexOf("mixes.") === 0) saveMixes();
+    if (path === "tote.kg") saveToteKg();
   }
 
   function el(tag, attrs, kids) {
@@ -373,13 +390,14 @@ button,input,select{font:inherit}
     }
     // 6. totes / brine
     {
-      const t = state.d.tote;
+      const t = state.d.tote, kg = toteKgOf(state.d);
       const W = n(t.water), N = n(t.totes);
-      C.tGain = N * TOTE_GAIN; C.tVol = W + C.tGain; C.tKg = N * TOTE_KG;
+      C.toteKg = kg;
+      C.tGain = N * TOTE_GAIN; C.tVol = W + C.tGain; C.tKg = N * kg;
       C.tConc = C.tVol > 0 ? C.tKg / C.tVol : NaN;
       C.tRho = rhoOf(C.tConc); C.tFz = freezeOf(C.tRho);
       C.bVol = n(t.b13) + n(t.b24);
-      C.tRaw = has(t.end) && has(t.start) && C.bVol > 0 ? Math.max(0, (n(t.end) - n(t.start)) * C.bVol / TOTE_KG) : NaN;
+      C.tRaw = has(t.end) && has(t.start) && C.bVol > 0 && kg > 0 ? Math.max(0, (n(t.end) - n(t.start)) * C.bVol / kg) : NaN;
       C.tNeed = isFinite(C.tRaw) ? Math.ceil(C.tRaw * 10 - 1e-9) / 10 : NaN;
       C.rSalt = saltOf(n(t.rho)); C.rFz = freezeOf(n(t.rho));
     }
@@ -406,7 +424,7 @@ button,input,select{font:inherit}
     wrap.appendChild(row([
       chip("Expand all", ()=>SECS.forEach((k)=>state.open[k]=true)),
       chip("Collapse all", ()=>SECS.forEach((k)=>state.open[k]=false)),
-      chip("Reset examples", ()=>{ const keep = loadJSON(localStorage, UNUSABLE_KEY); state.d = DEF(); applyMap(state.d, keep, unusablePaths(state.d)); try { sessionStorage.removeItem(VOL_KEY); sessionStorage.removeItem(MIX_KEY); } catch (e) {} })
+      chip("Reset examples", ()=>{ const keep = loadJSON(localStorage, UNUSABLE_KEY); state.d = DEF(); applyMap(state.d, keep, unusablePaths(state.d)); try { sessionStorage.removeItem(VOL_KEY); sessionStorage.removeItem(MIX_KEY); sessionStorage.removeItem(TOTE_KG_KEY); } catch (e) {} })
     ], 3));
 
     const fluidRows = (list, base) => list.map((f, i) => {
@@ -552,7 +570,16 @@ button,input,select{font:inherit}
     // 6 totes & brine
     {
       const t = state.d.tote;
-      const kids = [note("Tote = 1500 kg of salt. Each tote adds 0.6 m³ to the volume.")];
+      const kg = C.toteKg;
+      const kids = [note("Each tote adds 0.6 m³ to the volume. Salt mass per tote is whatever you pick below.")];
+      kids.push(sub("Tote salt weight"));
+      const selStyle = { width:"100%", background:s.input, color:s.inputText, border:"2px solid "+s.inputText, borderRadius:Math.min(s.radius,10)+"px", padding:"8px 8px", fontSize:"16px", fontFamily:s.num, minWidth:"0", minHeight:"40px" };
+      kids.push(el("div", { style:{ minWidth:"0" } }, [
+        el("span", { style:lab }, ["Salt per tote (kg)"]),
+        el("select", { "aria-label":"Salt per tote (kg)", style:selStyle, onChange:(e)=>{ state.d.tote.kg = e.target.value; saveToteKg(); render(); } },
+          TOTE_KG_OPTIONS.map((v) => el("option", { value:v, selected: String(t.kg)===v ? "selected" : null }, [v+" kg"]))
+        )
+      ]));
       kids.push(sub("Totes into fresh water"));
       kids.push(row([ field("Fresh water (m³)", "tote.water", "50"), field("Totes", "tote.totes", "10") ]));
       kids.push(outLine("Volume gain", fmt(C.tGain, 1)+" m³", "sheet: 0.6 per tote", true));
@@ -563,8 +590,8 @@ button,input,select{font:inherit}
       kids.push(row([ field("End salt (kg/m³)", "tote.end", "311", "num"), field("Start salt (kg/m³)", "tote.start", "117", "num") ]));
       kids.push(row([ field("Brine 1/3 (m³)", "tote.b13", "56", "num"), field("Brine 2/4 (m³)", "tote.b24", "0", "num") ]));
       kids.push(outLine("Volume", fmt(C.bVol, 1)+" m³", "sheet: 56 = Brine 1/3 + Brine 2/4"));
-      kids.push(outLine("Totes", fmt(C.tNeed, 1), "sheet: 7.3", true));
-      kids.push(note("Totes = (end − start) × volume ÷ 1500 = "+fmt(C.tRaw, 2)+", rounded up to the next 0.1. Rounding up is what makes it 7.3 as on the sheet (plain rounding gives 7.2)."));
+      kids.push(outLine("Totes", fmt(C.tNeed, 1), kg===1500 ? "sheet: 7.3 at 1500 kg/tote" : fmt(kg, 0)+" kg per tote", true));
+      kids.push(note("Totes = (end − start) × volume ÷ salt per tote = "+fmt(C.tRaw, 2)+", rounded up to the next 0.1."+(kg===1500 ? " At 1500 kg that is 7.3, matching the sheet (plain rounding would be 7.2)." : "")));
       kids.push(sub("Brine density → salt → freeze point"));
       kids.push(row([ field("Brine density (kg/m³)", "tote.rho", "1100") ]));
       kids.push(outLine("Salt", fmt(C.rSalt, 1)+" kg/m³", "between the sheet's table rows", true));
