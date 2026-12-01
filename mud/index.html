@@ -22,6 +22,7 @@ button,input,select{font:inherit}
   const MONO = "'JetBrains Mono','Roboto Mono',ui-monospace,Menlo,monospace";
   const CHAKRA = "'Chakra Petch','Rajdhani',system-ui,sans-serif";
   const SANS = "'Liberation Sans',Arial,Helvetica,sans-serif";
+  const ANTON = "Anton,'Bebas Neue',Impact,'Arial Black',sans-serif";
   const SKINS = {
     hud: { label:"Driller HUD", pageBg:"#07090b", card:"rgba(14,19,23,.92)", cardBorder:"#1d2830", text:"#d7dde4", sub:"#7b8a96", accent:"#C2410C", on:"#fff", chipOffBg:"transparent", chipOffText:"#9aa8b4", chipRadius:2, input:"#0a0e11", inputText:"#fbbf24", strong:"#4ade80", warn:"#f59e0b", head:BEBAS, num:MONO, body:CHAKRA, radius:2, leftBar:true, shadow:"none" },
     neon: { label:"Neon gauges", pageBg:"radial-gradient(circle at 50% 0,#22305a,#0b1020 60%)", card:"rgba(18,26,51,.92)", cardBorder:"#2b3a6e", text:"#e8ecff", sub:"#9aa6d6", accent:"#ff6a2a", on:"#fff", chipOffBg:"#121a33", chipOffText:"#9aa6d6", chipRadius:12, input:"#0d1430", inputText:"#4fc3f7", strong:"#4fc3f7", warn:"#ffca28", head:"'Rajdhani',system-ui,sans-serif", num:MONO, body:"'Rajdhani',system-ui,sans-serif", radius:14, leftBar:false, shadow:"0 0 18px rgba(79,195,247,.08)" },
@@ -419,7 +420,34 @@ button,input,select{font:inherit}
         SKIN_ORDER.map((k)=> el("option", { value:k, selected: k===state.skin ? "selected": null }, [SKINS[k].label]))
       )
     ]));
-    wrap.appendChild(el("a", { href:"../", style:{ color:s.sub, fontSize:"12px", textDecoration:"none" } }, ["← Back to Bottoms Up calculator"]));
+    const navUpper = state.skin !== "clean";
+    function navChip(on, label, href) {
+      const st = {
+        display:"block", background: on ? s.accent : s.chipOffBg, color: on ? s.on : s.chipOffText,
+        border:"1px solid "+(on ? s.accent : s.cardBorder),
+        borderBottom: state.skin==="lcd" ? "3px solid #111" : "1px solid "+(on ? s.accent : s.cardBorder),
+        borderRadius:s.chipRadius, padding:"6px 4px", width:"100%", minWidth:0, boxSizing:"border-box",
+        whiteSpace:"normal", overflow:"hidden", textAlign:"center", lineHeight:1.15, fontSize:11,
+        cursor: on ? "default" : "pointer",
+        fontFamily: state.skin==="steel" ? ANTON : (state.skin==="poster" || state.skin==="lcd" ? BEBAS : s.body),
+        letterSpacing: navUpper ? 0.4 : 0, textTransform: navUpper ? "uppercase" : "none",
+        boxShadow: on && state.skin==="neon" ? "0 0 8px "+s.accent : "none",
+        fontWeight: on && state.skin==="clean" ? 700 : 400, textDecoration:"none"
+      };
+      if (on || !href) return el("button", { type:"button", style:st, "aria-current":"page" }, [label]);
+      return el("a", { href:href, style:st, onClick:(e)=>{
+        if (typeof window.__rigGo === "function") {
+          e.preventDefault();
+          const h = (href.split("#")[1] || "").toLowerCase();
+          window.__rigGo(h==="casing" ? "casing" : h==="drill" ? "drill" : "calc");
+        }
+      } }, [label]);
+    }
+    wrap.appendChild(el("div", { "aria-label":"Main navigation", style:{ display:"grid", gridTemplateColumns:"repeat(3, minmax(0, 1fr))", gap:"4px" } }, [
+      navChip(false, "Drilling", "../index.html#drill"),
+      navChip(false, "Running casing", "../index.html#casing"),
+      navChip(true, "Fuckin Derrickhands", null)
+    ]));
     wrap.appendChild(note("Boxes with an outline are for you to fill in (orange = still empty). Plain shaded lines are worked out for you. kg/m³ and m³ only. The sheet's example values are pre-filled."));
     wrap.appendChild(row([
       chip("Expand all", ()=>SECS.forEach((k)=>state.open[k]=true)),
