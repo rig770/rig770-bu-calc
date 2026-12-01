@@ -90,14 +90,16 @@ button,input,select{font:inherit}
 
     const card = () => ({ background:s.card, border:"1px solid "+s.cardBorder, borderLeft:s.leftBar?"3px solid "+s.accent:"1px solid "+s.cardBorder, boxShadow:s.shadow, borderRadius:s.radius, padding:"10px 10px 12px", display:"flex", flexDirection:"column", gap:"8px" });
     const lab = { fontSize:"10px", color:s.sub, marginBottom:"2px", display:"block", textTransform:"uppercase", letterSpacing:"0.8px" };
-    const inp = { width:"100%", background:s.input, color:s.inputText, border:"1px solid "+s.cardBorder, borderRadius:Math.min(s.radius,10)+"px", padding:"8px 8px", fontSize:"16px", fontFamily:s.num, minWidth:"0" };
+    const inp = { width:"100%", background:s.input, color:s.inputText, border:"2px solid "+s.inputText, borderRadius:Math.min(s.radius,10)+"px", padding:"8px 8px", fontSize:"16px", fontFamily:s.num, minWidth:"0" };
+    const inpNeed = (empty) => empty ? Object.assign({}, inp, { border:"2px solid #F97316", boxShadow:"0 0 0 3px rgba(249,115,22,.40)" }) : inp;
+    const needEmpty = (v) => !(parseFloat(v) > 0);
     const h2 = { fontSize:"16px", fontFamily:s.head, fontWeight:"700", letterSpacing:"1px", margin:"0", textTransform:"uppercase", display:"flex", justifyContent:"space-between", gap:"6px", alignItems:"baseline" };
     const small = { fontSize:"10.5px", color:s.sub, margin:"0", lineHeight:"1.35" };
 
-    function field(label, key, ph, after) {
+    function field(label, key, ph, after, req) {
       const wrap = el("div", { style:{ minWidth:"0" } }, [
         el("span", { style:lab }, [label]),
-        el("input", { type:"text", inputmode:"decimal", placeholder:ph||"", value:state[key], style:inp, onInput:(e)=>{ state[key]=e.target.value; if(after) after(key); render(); } })
+        el("input", { type:"text", inputmode:"decimal", placeholder:ph||"", value:state[key], style:inpNeed(!!req && needEmpty(state[key])), onInput:(e)=>{ state[key]=e.target.value; if(after) after(key); render(); } })
       ]);
       return wrap;
     }
@@ -178,10 +180,10 @@ button,input,select{font:inherit}
       const c = el("div", { style:card() });
       c.appendChild(el("h2", { style:h2 }, ["Dry-trip slug", el("span", { style:{ fontSize:"11px", color:s.sub, fontWeight:"400", textTransform:"none", letterSpacing:"0", fontFamily:s.body } }, ["worked example"] )]));
       c.appendChild(el("p", { style:small }, ["Pump a heavy slug, then pull dry. Dry length comes from a U-tube balance: dry m = slug length × (slug weight − MW) ÷ MW."]));
-      c.appendChild(row([field("Mud weight (kg/m³)", "mw", "1200"), field("Slug weight (kg/m³)", "slugW", "1600")]));
+      c.appendChild(row([field("Mud weight (kg/m³)", "mw", "1200", null, true), field("Slug weight (kg/m³)", "slugW", "1600", null, true)]));
       c.appendChild(row([
-        field("Slug volume (m³)", "slugV", "1.50", ()=>{ state.last="vol"; }),
-        field("Desired dry length (m)", "dryL", "e.g. 70", ()=>{ state.last="dry"; })
+        field("Slug volume (m³)", "slugV", "1.50", ()=>{ state.last="vol"; }, true),
+        field("Desired dry length (m)", "dryL", "e.g. 70", ()=>{ state.last="dry"; }, state.last==="dry")
       ]));
       // show computed counterpart as helper if the other was last edited
       if (state.last==="vol" && Ld>0) {
@@ -199,7 +201,7 @@ button,input,select{font:inherit}
         chip(state.liner==="l55", "5.5\"", ()=>{ state.liner="l55"; }, "0.01287"),
         chip(state.liner==="l5", "5\"", ()=>{ state.liner="l5"; }, "0.01060")
       ], 3));
-      c.appendChild(row([field("Eff %", "eff", "95"), chip(state.pumps===1, "1 pump", ()=>{ state.pumps=1; }), chip(state.pumps===2, "2 pumps", ()=>{ state.pumps=2; })]));
+      c.appendChild(row([field("Eff %", "eff", "95", null, true), chip(state.pumps===1, "1 pump", ()=>{ state.pumps=1; }), chip(state.pumps===2, "2 pumps", ()=>{ state.pumps=2; })]));
       const ok = mw>0 && sw>mw && cap>0 && Vs>0;
       if (!(mw>0)) c.appendChild(el("div", { style:{ color:"#F97316", fontWeight:"700", fontSize:"13px" } }, ["Enter mud weight"]));
       else if (!(sw>mw)) c.appendChild(el("div", { style:{ color:"#F97316", fontWeight:"700", fontSize:"13px" } }, ["Slug weight must be above mud weight"]));
@@ -216,7 +218,7 @@ button,input,select{font:inherit}
       const c = el("div", { style:card() });
       c.appendChild(el("h2", { style:h2 }, ["Spot a pill", el("span", { style:{ fontSize:"11px", color:s.sub, fontWeight:"400", textTransform:"none", letterSpacing:"0", fontFamily:s.body } }, ["worked example"] )]));
       c.appendChild(el("p", { style:small }, ["Pump a pill from surface down the string and out around the bit. Heights use the capacities below. Target depth is optional (top of pill in the annulus)."]));
-      c.appendChild(row([field("Bit depth (m)", "bit", "3000"), field("Pill volume (m³)", "pillV", "8.00")]));
+      c.appendChild(row([field("Bit depth (m)", "bit", "3000", null, true), field("Pill volume (m³)", "pillV", "8.00", null, true)]));
       c.appendChild(row([field("Pill weight (kg/m³)", "pillW", "1400"), field("Target top (m) · optional", "target", "bit depth")]));
       c.appendChild(el("div", { style:lab }, ["Section (sets hole / annulus)"]));
       c.appendChild(row([
@@ -229,14 +231,14 @@ button,input,select{font:inherit}
         chip(state.spipe==="delta", "4.5 Delta DP", ()=>{ state.spipe="delta"; setPipeCaps(); }, "0.0071 m³/m"),
         chip(state.spipe==="hwdp5", "5\" HWDP", ()=>{ state.spipe="hwdp5"; setPipeCaps(); }, "0.0046 m³/m")
       ], 2));
-      c.appendChild(row([field("String cap. (m³/m)", "capI", "0.0071"), field("Annulus cap. (m³/m)", "capA", "0.0284")]));
+      c.appendChild(row([field("String cap. (m³/m)", "capI", "0.0071", null, true), field("Annulus cap. (m³/m)", "capA", "0.0284", null, true)]));
       c.appendChild(el("div", { style:lab }, ["Pump"]));
       c.appendChild(row([
         chip(state.liner==="l65", "6.5\"", ()=>{ state.liner="l65"; }, "surface"),
         chip(state.liner==="l55", "5.5\"", ()=>{ state.liner="l55"; }, "intermediate"),
         chip(state.liner==="l5", "5\"", ()=>{ state.liner="l5"; }, "production")
       ], 3));
-      c.appendChild(row([field("Eff %", "eff", "95"), chip(state.pumps===1, "1 pump", ()=>{ state.pumps=1; }), chip(state.pumps===2, "2 pumps", ()=>{ state.pumps=2; })]));
+      c.appendChild(row([field("Eff %", "eff", "95", null, true), chip(state.pumps===1, "1 pump", ()=>{ state.pumps=1; }), chip(state.pumps===2, "2 pumps", ()=>{ state.pumps=2; })]));
 
       if (!(bit>0) || !(Vp>0) || !(capI>0) || !(capA>0)) {
         c.appendChild(el("div", { style:{ color:"#F97316", fontWeight:"700", fontSize:"13px" } }, ["Enter bit depth, pill volume, and capacities"]));
