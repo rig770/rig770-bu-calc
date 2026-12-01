@@ -1,5 +1,5 @@
 // Rig 770 BU Calc service worker: cache-first, versioned per build
-const CACHE = "bu-calc-a1615d86d9";
+const CACHE = "bu-calc-24d5471f45";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
