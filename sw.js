@@ -1,8 +1,8 @@
-// Rig 770 BU Calc service worker (build cf14e5a33b)
+// Rig 770 BU Calc service worker (build 5adad18797)
 // Pages: network-first so a new build shows on the next open; other files cache-first.
-const VER = "cf14e5a33b";
+const VER = "5adad18797";
 const CACHE = "bu-calc-" + VER;
-const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
+const ASSETS = ["./", "./index.html", "./pill/", "./pill/index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(
     caches.open(CACHE)
@@ -38,8 +38,8 @@ self.addEventListener("fetch", (e) => {
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req, { cache: "no-store" })
-        .then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put("./index.html", copy)); } return res; })
-        .catch(() => caches.match("./index.html").then((hit) => hit || caches.match("./")))
+        .then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return res; })
+        .catch(() => caches.match(req).then((hit) => hit || caches.match("./index.html").then((h2) => h2 || caches.match("./"))))
     );
     return;
   }
