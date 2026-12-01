@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#07090b">
+<meta name="color-scheme" content="dark light">
+<title>Rig 770 Mud Mixing (mock-up)</title>
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;padding:0;min-height:100%;background:#07090b;overflow-x:hidden;-webkit-text-size-adjust:100%}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+(function () {
+  const BEBAS = "'Bebas Neue','Oswald','Arial Narrow',Impact,sans-serif";
+  const MONO = "'JetBrains Mono','Roboto Mono',ui-monospace,Menlo,monospace";
+  const CHAKRA = "'Chakra Petch','Rajdhani',system-ui,sans-serif";
+  const SANS = "'Liberation Sans',Arial,Helvetica,sans-serif";
+  const SKINS = {
+    hud: { label:"Driller HUD", pageBg:"#07090b", card:"rgba(14,19,23,.92)", cardBorder:"#1d2830", text:"#d7dde4", sub:"#7b8a96", accent:"#C2410C", on:"#fff", chipOffBg:"transparent", chipOffText:"#9aa8b4", chipRadius:2, input:"#0a0e11", inputText:"#fbbf24", strong:"#4ade80", warn:"#f59e0b", head:BEBAS, num:MONO, body:CHAKRA, radius:2, leftBar:true, shadow:"none" },
+    neon: { label:"Neon gauges", pageBg:"radial-gradient(circle at 50% 0,#22305a,#0b1020 60%)", card:"rgba(18,26,51,.92)", cardBorder:"#2b3a6e", text:"#e8ecff", sub:"#9aa6d6", accent:"#ff6a2a", on:"#fff", chipOffBg:"#121a33", chipOffText:"#9aa6d6", chipRadius:12, input:"#0d1430", inputText:"#4fc3f7", strong:"#4fc3f7", warn:"#ffca28", head:"'Rajdhani',system-ui,sans-serif", num:MONO, body:"'Rajdhani',system-ui,sans-serif", radius:14, leftBar:false, shadow:"0 0 18px rgba(79,195,247,.08)" },
+    poster: { label:"Night rig poster", pageBg:"#0a0a0a", card:"rgba(22,22,22,.9)", cardBorder:"#2a2a2a", text:"#eeeeee", sub:"#C8C2B8", accent:"#C2410C", on:"#fff", chipOffBg:"#1c1c1c", chipOffText:"#aaaaaa", chipRadius:6, input:"#0f0f0f", inputText:"#fff", strong:"#E8A070", warn:"#ffb74d", head:BEBAS, num:BEBAS, body:SANS, radius:10, leftBar:false, shadow:"none" },
+    steel: { label:"Steel & hazard", pageBg:"repeating-linear-gradient(90deg,#9c9a96 0,#b6b3ad 2px,#a7a49f 4px)", card:"linear-gradient(rgba(211,208,201,.94),rgba(169,166,160,.94))", cardBorder:"#6b6964", text:"#141414", sub:"#3a3936", accent:"#C2410C", on:"#fff", chipOffBg:"linear-gradient(#eeeeee,#aaaaaa)", chipOffText:"#141414", chipRadius:3, input:"#141414", inputText:"#E8A070", strong:"#C2410C", warn:"#8a2d06", head:SANS, num:SANS, body:SANS, radius:6, leftBar:false, shadow:"inset 0 1px 0 #fff, 0 2px 4px rgba(0,0,0,.4)" },
+    blue: { label:"Blueprint wellbore", pageBg:"#0d3b78", card:"rgba(10,47,96,.75)", cardBorder:"#9cc3ff", text:"#e6f0ff", sub:"#9cc3ff", accent:"#E8A070", on:"#0d3b78", chipOffBg:"transparent", chipOffText:"#9cc3ff", chipRadius:0, input:"#0a2f60", inputText:"#fff", strong:"#E8A070", warn:"#ffca28", head:SANS, num:MONO, body:SANS, radius:0, leftBar:false, shadow:"none" },
+    lcd: { label:"Retro LCD", pageBg:"#2b2b2b", card:"linear-gradient(rgba(61,61,61,.92),rgba(37,37,37,.92))", cardBorder:"#111", text:"#e5e5e5", sub:"#bdbdbd", accent:"#C2410C", on:"#fff", chipOffBg:"linear-gradient(#5a5a5a,#383838)", chipOffText:"#ddd", chipRadius:8, input:"#9fb07a", inputText:"#1d2a12", strong:"#E8A070", warn:"#ffd54f", head:SANS, num:MONO, body:SANS, radius:18, leftBar:false, shadow:"inset 0 2px 0 #555" },
+    clean: { label:"Clean brand", pageBg:"#ece8e1", card:"rgba(255,255,255,.94)", cardBorder:"#e5e0d8", text:"#141414", sub:"#6b6b6b", accent:"#C2410C", on:"#fff", chipOffBg:"#fff", chipOffText:"#333", chipRadius:20, input:"#fff", inputText:"#141414", strong:"#1A2438", warn:"#b45309", head:SANS, num:SANS, body:SANS, radius:14, leftBar:false, shadow:"0 2px 8px rgba(26,36,56,.12)" }
+  };
+  const SKIN_ORDER = ["hud","neon","poster","steel","blue","lcd","clean"];
+  const n = (s) => { const v = parseFloat(String(s).replace(",", ".")); return isFinite(v) ? v : 0; };
+  const has = (s) => String(s).trim() !== "" && isFinite(parseFloat(String(s).replace(",", ".")));
+  const fmt = (v, d) => isFinite(v) ? v.toFixed(d) : "–";
+  const fmtN = (v, d) => isFinite(v) ? v.toLocaleString("en-CA", { minimumFractionDigits:d, maximumFractionDigits:d }) : "–";
+  const BARITE_SG = 4100; // kg/m3, implied by sheet (2410 kg for 1470->1650 in 8 m3)
+  const SACK = 40;        // kg per sack, implied by sheet (2410 kg = 60 sxs)
+  const TOTE_KG = 1500, TOTE_GAIN = 0.6;
+
+  function parseHM(s) {
+    const m = /^\s*(\d{1,2})\s*[:.hH]?\s*(\d{2})\s*$/.exec(String(s));
+    if (!m) return null;
+    const h = +m[1], mi = +m[2];
+    if (h > 23 || mi > 59) return null;
+    return h * 60 + mi;
+  }
+  function hm(mins, ampm) {
+    if (mins == null || !isFinite(mins)) return "–";
+    let t = Math.round(mins), day = 0;
+    while (t >= 1440) { t -= 1440; day++; }
+    while (t < 0) { t += 1440; day--; }
+    const h = Math.floor(t / 60), m = t % 60;
+    let out;
+    if (ampm) { const h12 = h % 12 === 0 ? 12 : h % 12; out = h12 + ":" + String(m).padStart(2, "0") + (h < 12 ? " AM" : " PM"); }
+    else out = String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+    return out + (day > 0 ? " (+" + day + "d)" : day < 0 ? " (" + day + "d)" : "");
+  }
+  function dur(min) {
+    if (!isFinite(min) || min < 0) return "–";
+    const t = Math.round(min), h = Math.floor(t / 60), m = t % 60;
+    return h > 0 ? h + " h " + String(m).padStart(2, "0") + " min" : m + " min";
+  }
+
+  // Brine (NaCl) — salt kg/m3 as a function of density, fitted to the two sheet end points
+  // (1006 -> 8.56, 1162 -> 251). Freeze point from standard NaCl-water data by wt%.
+  const BA = 1.4220, BB = 0.000787;
+  const saltOf = (rho) => { const d = rho - 1000; return d <= 0 ? 0 : BA * d + BB * d * d; };
+  const rhoOf = (salt) => { if (salt <= 0) return 1000; return 1000 + (-BA + Math.sqrt(BA * BA + 4 * BB * salt)) / (2 * BB); };
+  const FREEZE = [[0,0],[1,-0.59],[2,-1.19],[4,-2.41],[6,-3.67],[8,-4.99],[10,-6.56],[12,-8.18],[14,-9.94],[16,-11.89],[18,-14.04],[20,-16.46],[22,-19.19],[23.3,-21.1]];
+  function freezeOf(rho) {
+    const wt = rho > 0 ? saltOf(rho) / rho * 100 : 0;
+    if (wt >= 23.3) return -21.1;
+    for (let i = 1; i < FREEZE.length; i++) if (wt <= FREEZE[i][0]) {
+      const a = FREEZE[i - 1], b = FREEZE[i];
+      return a[1] + (b[1] - a[1]) * (wt - a[0]) / (b[0] - a[0]);
+    }
+    return -21.1;
+  }
+
+  function loadSkin() { try { const v = localStorage.getItem("rig770-skin"); if (v && SKINS[v]) return v; } catch (e) {} return "hud"; }
+  function saveSkin(k) { try { localStorage.setItem("rig770-skin", k); } catch (e) {} }
+
+  const DEF = () => ({
+    blend: [ { name:"Mud A", w:"1270", v:"50.4" }, { name:"Mud B", w:"950", v:"12" } ],
+    blendBase: "840", blendTarget: "1150",
+    bar: { w0:"1470", w1:"1650", v:"8", sg:"4100", sack:"40" },
+    tri: [ { name:"Fluid 1", w:"1350", v:"8.8" }, { name:"Fluid 2", w:"950", v:"8" }, { name:"Fluid 3", w:"1280", v:"5" } ],
+    pm: { circ:"75", pump:"1.16", prem:"22", start:"12:10" },
+    kill: { tanks: [ { name:"P-mix tank", v:"38.0", heel:"12.0" }, { name:"Tank 7", v:"62.4", heel:"17.0" }, { name:"Tank 8", v:"61.2", heel:"16.5" }, { name:"Tank 9", v:"58.9", heel:"16.3" } ],
+      need:"140", rate:"0.707", pitStart:"22.8", pitT0:"02:15", pitStep:"10" },
+    tk: { tanks: [ { name:"Tank 2", v:"16.0", heel:"3.0" }, { name:"Tank 3", v:"17.5", heel:"3.0" }, { name:"Tank 4", v:"16.5", heel:"3.0" }, { name:"Tank 5", v:"16.0", heel:"3.0" }, { name:"Tank 6", v:"17.0", heel:"3.0" } ],
+      xfer:"1.5" },
+    cf: { rate:"0.65", vol:"75", circ:"75", pump:"1.16", start:"12:10" },
+    tote: { water:"50", totes:"10", end:"311", start:"117", vol:"56.4", rho:"1100",
+      b: [ { name:"Brine 1", w:"1100", v:"30" }, { name:"Brine 3", w:"1162", v:"20" }, { name:"Brine 2", w:"1040", v:"25" }, { name:"Brine 4", w:"1162", v:"15" } ] },
+    wp: { vol:"50", p2:"0.69", honda:"0.80" }
+  });
+
+  const state = { skin: loadSkin(), d: DEF(), open: {} };
+  const SECS = ["blend","bar","tri","pm","kill","tk","cf","tote","wp"];
+  SECS.forEach((k) => state.open[k] = true);
+  let CALC = {};
+
+  function getp(path) { return path.split(".").reduce((o, k) => o[k], state.d); }
+  function setp(path, v) { const ks = path.split("."); const last = ks.pop(); ks.reduce((o, k) => o[k], state.d)[last] = v; }
+
+  function el(tag, attrs, kids) {
+    const e = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      if (k === "style" && typeof attrs[k] === "object") Object.assign(e.style, attrs[k]);
+      else if (k.slice(0,2) === "on") e.addEventListener(k.slice(2).toLowerCase(), attrs[k]);
+      else if (attrs[k] !== undefined && attrs[k] !== null) e.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach((c) => { if (c != null && c !== false) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return e;
+  }
+
+  function render() {
+    const s = SKINS[state.skin];
+    // remember focus so typing is not interrupted by the redraw
+    const ae = document.activeElement;
+    const focusKey = ae && ae.dataset ? ae.dataset.k : null;
+    const selS = focusKey ? ae.selectionStart : null, selE = focusKey ? ae.selectionEnd : null;
+    const scrollY = window.scrollY;
+
+    document.body.style.background = s.pageBg;
+    document.body.style.color = s.text;
+    document.body.style.fontFamily = s.body;
+    document.body.style.minHeight = "100vh";
+    const root = document.getElementById("root");
+    root.innerHTML = "";
+
+    const card = () => ({ background:s.card, border:"1px solid "+s.cardBorder, borderLeft:s.leftBar?"3px solid "+s.accent:"1px solid "+s.cardBorder, boxShadow:s.shadow, borderRadius:s.radius, padding:"10px 10px 12px", display:"flex", flexDirection:"column", gap:"8px" });
+    const lab = { fontSize:"10px", color:s.sub, marginBottom:"2px", display:"block", textTransform:"uppercase", letterSpacing:"0.8px" };
+    const inp = { width:"100%", background:s.input, color:s.inputText, border:"2px solid "+s.inputText, borderRadius:Math.min(s.radius,10)+"px", padding:"8px 8px", fontSize:"16px", fontFamily:s.num, minWidth:"0" };
+    const inpNeed = Object.assign({}, inp, { border:"2px solid #F97316", boxShadow:"0 0 0 3px rgba(249,115,22,.40)" });
+    const h2 = { fontSize:"16px", fontFamily:s.head, fontWeight:"700", letterSpacing:"1px", margin:"0", textTransform:"uppercase", display:"flex", justifyContent:"space-between", gap:"6px", alignItems:"baseline" };
+    const small = { fontSize:"10.5px", color:s.sub, margin:"0", lineHeight:"1.35" };
+    const outBg = s.input === "#fff" ? "rgba(26,36,56,.06)" : "rgba(127,127,127,.12)";
+
+    // kind: "pos" (>0 required), "num" (any number required), "time" (HH:MM), "txt" (name, never required), "opt" (optional number)
+    function field(label, path, ph, kind) {
+      const v = getp(path);
+      kind = kind || "pos";
+      let bad = false;
+      if (kind === "pos") bad = !(n(v) > 0 && has(v));
+      else if (kind === "num") bad = !has(v);
+      else if (kind === "time") bad = parseHM(v) == null;
+      return el("div", { style:{ minWidth:"0" } }, [
+        el("span", { style:lab }, [label]),
+        el("input", { type:"text", inputmode: kind==="time"?"text":"decimal", autocomplete:"off", placeholder:ph||"", value:v, "data-k":path, "aria-label":label,
+          style: bad ? inpNeed : inp, onInput:(e)=>{ setp(path, e.target.value); render(); } })
+      ]);
+    }
+    function chip(title, fn, sub) {
+      return el("button", { type:"button", style:{
+        display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:"1px",
+        minHeight:"40px", width:"100%", padding:"6px 4px", cursor:"pointer",
+        background:s.chipOffBg, color:s.text, border:"1.5px solid "+s.text,
+        borderRadius: Math.max(s.chipRadius,6)+"px", fontWeight:"700", lineHeight:"1.1"
+      }, onClick:()=>{ fn(); render(); } }, [
+        el("span", { style:{ fontSize:"12px", fontWeight:"800", textAlign:"center" } }, [title]),
+        sub ? el("span", { style:{ fontSize:"10px", opacity:"0.9" } }, [sub]) : null
+      ]);
+    }
+    function row(items, cols) {
+      return el("div", { style:{ display:"grid", gridTemplateColumns:"repeat("+(cols||items.length)+", minmax(0,1fr))", gap:"6px" } }, items);
+    }
+    function outLine(label, value, note, strong) {
+      return el("div", { "data-out":"1", style:{ display:"flex", justifyContent:"space-between", gap:"8px", padding:"5px 6px", borderTop:"1px solid "+s.cardBorder, background:outBg } }, [
+        el("div", { style:{ minWidth:"0" } }, [
+          el("div", { style:{ fontSize: strong?"14px":"13px", fontWeight: strong?"700":"400" } }, [label]),
+          note ? el("div", { style:{ fontSize:"10.5px", color:s.sub } }, [note]) : null
+        ]),
+        el("div", { style:{ fontFamily:s.num, fontSize: strong?"16px":"14px", fontWeight: strong?"700":"600", color: strong?s.strong:s.text, textAlign:"right", maxWidth:"55%" } }, [value])
+      ]);
+    }
+    function note(txt) { return el("p", { style:small }, [txt]); }
+    function sub(txt) { return el("div", { style:Object.assign({}, lab, { marginTop:"4px", fontWeight:"700", color:s.text }) }, [txt]); }
+    function table(head, rows, warnRow) {
+      const td = (c, i, isH, w) => el(isH ? "th" : "td", { style:{ textAlign:i===0?"left":"right", padding:"3px 4px", fontSize:"12px", fontFamily:i===0?s.body:s.num, fontWeight:isH?"700":"400", color: w ? s.warn : (isH ? s.sub : s.text), borderBottom:"1px solid "+s.cardBorder, whiteSpace:"nowrap" } }, [c]);
+      return el("div", { style:{ overflow:"hidden", background:outBg } }, [
+        el("table", { style:{ width:"100%", borderCollapse:"collapse", tableLayout:"fixed" } }, [
+          el("thead", null, [el("tr", null, head.map((h, i) => td(h, i, true)))]),
+          el("tbody", null, rows.map((r) => el("tr", { "data-out":"1" }, r.cells.map((c, i) => td(c, i, false, r.warn)))))
+        ])
+      ]);
+    }
+    function section(key, title, tag, children) {
+      const c = el("div", { id:"sec-"+key, style:card() });
+      const open = state.open[key];
+      c.appendChild(el("button", { type:"button", "aria-expanded": open ? "true" : "false", style:Object.assign({}, h2, { background:"transparent", border:"0", color:s.text, padding:"0", cursor:"pointer", width:"100%", textAlign:"left" }), onClick:()=>{ state.open[key] = !open; render(); } }, [
+        el("span", null, [(open ? "▾ " : "▸ ") + title]),
+        el("span", { style:{ fontSize:"11px", color:s.sub, fontWeight:"400", textTransform:"none", letterSpacing:"0", fontFamily:s.body } }, [tag])
+      ]));
+      if (open) children.forEach((k) => k && c.appendChild(k));
+      return c;
+    }
+
+    // =============== MATH ===============
+    const C = {};
+    // 1. blending
+    {
+      let mass = 0, vol = 0;
+      state.d.blend.forEach((f) => { if (n(f.w) > 0 && n(f.v) > 0) { mass += n(f.w) * n(f.v); vol += n(f.v); } });
+      C.blendW = vol > 0 ? mass / vol : NaN; C.blendV = vol;
+      const base = n(state.d.blendBase), tgt = n(state.d.blendTarget);
+      C.oil = NaN;
+      if (vol > 0 && base > 0 && tgt > base && C.blendW > tgt) C.oil = vol * (C.blendW - tgt) / (tgt - base);
+    }
+    // 2. barite
+    {
+      const b = state.d.bar, w0 = n(b.w0), w1 = n(b.w1), v = n(b.v), sg = n(b.sg), sk = n(b.sack);
+      C.barKg = (v > 0 && sg > w1 && w1 > w0) ? v * (w1 - w0) / (1 - w1 / sg) : NaN;
+      C.barSx = sk > 0 ? C.barKg / sk : NaN;
+      C.barInc = sg > 0 ? C.barKg / sg : NaN;
+      C.barEnd = v + C.barInc;
+    }
+    // 3. triple mixer
+    {
+      let mass = 0, vol = 0;
+      state.d.tri.forEach((f) => { if (n(f.w) > 0 && n(f.v) > 0) { mass += n(f.w) * n(f.v); vol += n(f.v); } });
+      C.triW = vol > 0 ? mass / vol : NaN; C.triV = vol;
+    }
+    // 4. premix
+    {
+      const p = state.d.pm, q = n(p.pump), t0 = parseHM(p.start);
+      C.pmPer10 = q * 10; C.pmPer5 = q * 5; C.pmMinPerM3 = q > 0 ? 1 / q : NaN; C.pmHr = q * 60;
+      C.pmCircMin = q > 0 ? n(p.circ) / q : NaN;
+      C.pmDoneMin = q > 0 ? n(p.prem) / q : NaN;
+      C.pmT0 = t0;
+    }
+    // 5. kill mud / tank block
+    {
+      const k = state.d.kill; let tot = 0, heel = 0;
+      k.tanks.forEach((t) => { tot += n(t.v); heel += n(t.heel); });
+      C.kTot = tot; C.kHeel = heel; C.kUse = Math.max(0, tot - heel);
+      C.kSurplus = C.kUse - n(k.need);
+      C.kPumpMin = n(k.rate) > 0 ? n(k.need) / n(k.rate) : NaN;
+    }
+    // 6. tank total
+    {
+      const t = state.d.tk; let tot = 0, heel = 0;
+      t.tanks.forEach((x) => { tot += n(x.v); heel += n(x.heel); });
+      C.tTot = tot; C.tHeel = heel; C.tUse = Math.max(0, tot - heel);
+      C.tAfter = C.tUse - n(t.xfer);
+    }
+    // 7. centrifuge
+    {
+      const c = state.d.cf, r = n(c.rate), t0 = parseHM(c.start);
+      C.cfMin = r > 0 ? n(c.vol) / r : NaN;
+      C.cfCirc = n(c.pump) > 0 ? n(c.circ) / n(c.pump) : NaN;
+      C.cfTurn = C.cfCirc > 0 ? C.cfMin / C.cfCirc : NaN;
+      C.cfT0 = t0; C.cfEnd = t0 == null ? null : t0 + C.cfMin;
+    }
+    // 8. totes / brine
+    {
+      const t = state.d.tote;
+      const W = n(t.water), N = n(t.totes);
+      C.tGain = N * TOTE_GAIN; C.tVol = W + C.tGain; C.tKg = N * TOTE_KG;
+      C.tConc = C.tVol > 0 ? C.tKg / C.tVol : NaN;
+      C.tRho = rhoOf(C.tConc); C.tFz = freezeOf(C.tRho);
+      C.tNeed = has(t.end) && has(t.start) && n(t.vol) > 0 ? Math.max(0, (n(t.end) - n(t.start)) * n(t.vol) / TOTE_KG) : NaN;
+      C.rSalt = saltOf(n(t.rho)); C.rFz = freezeOf(n(t.rho));
+      const bl = (a, b) => { const v = n(a.v) + n(b.v); const w = v > 0 ? (n(a.w) * n(a.v) + n(b.w) * n(b.v)) / v : NaN; return { v, w, salt: saltOf(w), fz: freezeOf(w) }; };
+      C.b13 = bl(t.b[0], t.b[1]); C.b24 = bl(t.b[2], t.b[3]);
+    }
+    // 9. water pumps
+    {
+      const w = state.d.wp, V = n(w.vol), a = n(w.p2), b = n(w.honda);
+      C.wA = a > 0 ? V / a : NaN; C.wB = b > 0 ? V / b : NaN; C.wBoth = a + b > 0 ? V / (a + b) : NaN; C.wRate = a + b;
+    }
+    CALC = C; window.__mud = C;
+
+    // =============== UI ===============
+    const wrap = el("div", { style:{ maxWidth:"620px", margin:"0 auto", padding:"8px 8px 24px", display:"flex", flexDirection:"column", gap:"8px" } });
+    wrap.appendChild(el("div", { style:{ display:"flex", alignItems:"center", gap:"8px", padding:"4px 2px 2px" } }, [
+      el("div", { style:{ flex:"1", minWidth:"0" } }, [
+        el("div", { style:{ fontFamily:s.head, fontSize:"20px", letterSpacing:"1.2px", fontWeight:"700", textTransform:"uppercase", lineHeight:"1" } }, ["Mud mixing"]),
+        el("div", { style:{ fontSize:"11px", color:s.warn, fontWeight:"700", marginTop:"2px" } }, ["Mock-up for testing — not in the main calculator yet"])
+      ]),
+      el("select", { "aria-label":"Theme", style:{ background:s.input, color:s.inputText, border:"1px solid "+s.cardBorder, borderRadius:"8px", padding:"4px 6px", fontSize:"12px" }, onChange:(e)=>{ state.skin=e.target.value; saveSkin(state.skin); render(); } },
+        SKIN_ORDER.map((k)=> el("option", { value:k, selected: k===state.skin ? "selected": null }, [SKINS[k].label]))
+      )
+    ]));
+    wrap.appendChild(el("a", { href:"../", style:{ color:s.sub, fontSize:"12px", textDecoration:"none" } }, ["← Back to Bottoms Up calculator"]));
+    wrap.appendChild(note("Boxes with an outline are for you to fill in (orange = still empty). Plain shaded lines are worked out for you. kg/m³ and m³ only. The sheet's example values are pre-filled."));
+    wrap.appendChild(row([
+      chip("Expand all", ()=>SECS.forEach((k)=>state.open[k]=true)),
+      chip("Collapse all", ()=>SECS.forEach((k)=>state.open[k]=false)),
+      chip("Reset examples", ()=>{ state.d = DEF(); })
+    ], 3));
+
+    const fluidRows = (list, base) => list.map((f, i) => row([
+      field("Fluid "+(i+1)+" weight (kg/m³)", base+"."+i+".w", "1200"),
+      field("Volume (m³)", base+"."+i+".v", "10")
+    ]));
+
+    // 1 blend
+    {
+      const kids = [note("Final weight = Σ(weight × volume) ÷ Σ volume. Add as many fluids as you need.")];
+      fluidRows(state.d.blend, "blend").forEach((r) => kids.push(r));
+      kids.push(row([
+        chip("+ Add fluid", ()=>{ state.d.blend.push({ name:"Fluid", w:"", v:"" }); }),
+        chip("– Remove last", ()=>{ if (state.d.blend.length > 2) state.d.blend.pop(); }, state.d.blend.length+" fluids")
+      ]));
+      kids.push(outLine("Final weight", fmt(C.blendW, 0)+" kg/m³", "sheet: 1208", true));
+      kids.push(outLine("Final volume", fmt(C.blendV, 1)+" m³", "sheet: 62.4", true));
+      kids.push(sub("Cut back with base oil"));
+      kids.push(row([ field("Base oil weight (kg/m³)", "blendBase", "840"), field("Target weight (kg/m³)", "blendTarget", "1150") ]));
+      kids.push(isFinite(C.oil)
+        ? outLine("Base oil to add", fmt(C.oil, 1)+" m³", "final volume "+fmt(C.blendV + C.oil, 1)+" m³ at "+fmt(n(state.d.blendTarget), 0)+" kg/m³")
+        : outLine("Base oil to add", "–", "needs target between the base oil and the blend weight"));
+      wrap.appendChild(section("blend", "1 · Mud blending", "2+ fluids", kids));
+    }
+    // 2 barite
+    {
+      const b = state.d.bar;
+      const kids = [note("Barite = V × (final − start) ÷ (1 − final ÷ barite weight). Volume increase = barite ÷ barite weight.")];
+      kids.push(row([ field("Start weight (kg/m³)", "bar.w0", "1470"), field("Final weight (kg/m³)", "bar.w1", "1650") ]));
+      kids.push(row([ field("Volume of mud (m³)", "bar.v", "8"), field("Barite (kg/m³)", "bar.sg", "4100"), field("Sack (kg)", "bar.sack", "40") ], 3));
+      kids.push(outLine("Barite needed", fmtN(C.barKg, 0)+" kg", "sheet: 2410 (labelled TON)", true));
+      kids.push(outLine("Sacks", isFinite(C.barSx) ? Math.round(C.barSx)+" sxs" : "–", "sheet: 60 (="+fmt(C.barSx,1)+" before rounding)", true));
+      kids.push(outLine("Volume increase", fmt(C.barInc, 1)+" m³", "sheet: 0.6"));
+      kids.push(outLine("Approx. end volume", fmt(C.barEnd, 1)+" m³", "sheet: 8.6"));
+      kids.push(note("Inferred from the sheet: 2410 kg only comes out with barite at 4100 kg/m³, and 2410 kg ÷ 60 sxs = 40 kg sacks. Both are editable."));
+      wrap.appendChild(section("bar", "2 · Barite additions", "weight up", kids));
+    }
+    // 3 triple mixer
+    {
+      const kids = [note("Three fluids mixed together. Same weighted average as the blend.")];
+      fluidRows(state.d.tri, "tri").forEach((r) => kids.push(r));
+      kids.push(outLine("Final weight", fmt(C.triW, 0)+" kg/m³", "", true));
+      kids.push(outLine("Final volume", fmt(C.triV, 1)+" m³", "", true));
+      wrap.appendChild(section("tri", "3 · Triple mixer", "3 fluids", kids));
+    }
+    // 4 premix
+    {
+      const p = state.d.pm;
+      const kids = [note("Premix pumped at the circulating rate. Rates come straight from the pump rate.")];
+      kids.push(row([ field("Circulating volume (m³)", "pm.circ", "75"), field("Pump rate (m³/min)", "pm.pump", "1.16") ]));
+      kids.push(row([ field("Premix volume (m³)", "pm.prem", "22"), field("Start time (HH:MM)", "pm.start", "12:10", "time") ]));
+      kids.push(outLine("m³ per 10 min", fmt(C.pmPer10, 1)+" m³", "", true));
+      kids.push(outLine("m³ per 5 min", fmt(C.pmPer5, 1)+" m³"));
+      kids.push(outLine("min per m³", fmt(C.pmMinPerM3, 2)+" min"));
+      kids.push(outLine("m³ per hour", fmt(C.pmHr, 1)+" m³"));
+      kids.push(outLine("One circulation", dur(C.pmCircMin), fmt(C.pmCircMin, 1)+" min for "+fmt(n(p.circ), 0)+" m³"));
+      kids.push(outLine("Premix all pumped", dur(C.pmDoneMin), C.pmT0 == null ? "enter a start time" : "at "+hm(C.pmT0 + C.pmDoneMin), true));
+      const steps = [10, 20, 30, 40, 50, 60, 90, 120, 150, 180];
+      const rows = steps.map((m) => {
+        const vv = n(p.pump) * m, pv = Math.min(vv, n(p.prem));
+        return { warn: vv >= n(p.prem), cells:[ m < 60 ? m+" min" : (m/60)+" hr", C.pmT0 == null ? "–" : hm(C.pmT0 + m), fmt(vv, 1), fmt(pv, 1) ] };
+      });
+      kids.push(sub("Premix vs time from start"));
+      kids.push(table(["Elapsed", "Clock", "Pumped m³", "Premix m³"], rows));
+      kids.push(note("Best interpretation: 'Pumped' is the total volume moved since the start; 'Premix' stops at the premix volume (orange = finished). The sheet's exact table columns were not fully readable."));
+      wrap.appendChild(section("pm", "4 · Premix additions", "rates & timetable", kids));
+    }
+    // 5 kill mud / tank block
+    {
+      const k = state.d.kill;
+      const kids = [note("Kill mud tank block. Each tank: volume in it, and the heel you cannot pump (not usable).")];
+      k.tanks.forEach((t, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [t.name]), field("Volume (m³)", "kill.tanks."+i+".v", "0"), field("Not usable (m³)", "kill.tanks."+i+".heel", "0", "num") ], 3)));
+      kids.push(outLine("Total in tanks", fmt(C.kTot, 1)+" m³"));
+      kids.push(outLine("Not usable (heel)", fmt(C.kHeel, 1)+" m³"));
+      kids.push(outLine("T-usable", fmt(C.kUse, 1)+" m³", "sheet: 158.7", true));
+      kids.push(sub("Kill mud needed"));
+      kids.push(row([ field("Kill mud needed (m³)", "kill.need", "140"), field("Pump rate (m³/min)", "kill.rate", "0.707") ]));
+      kids.push(outLine(C.kSurplus >= 0 ? "Spare after kill" : "SHORT by", fmt(Math.abs(C.kSurplus), 1)+" m³", C.kSurplus >= 0 ? "usable minus needed" : "mix more before starting", true));
+      kids.push(outLine("Pump time", dur(C.kPumpMin)));
+      kids.push(sub("Tank volume vs time while pumping out"));
+      kids.push(row([ field("Tank volume now (m³)", "kill.pitStart", "22.8", "num"), field("Start time (HH:MM)", "kill.pitT0", "02:15", "time"), field("Step (min)", "kill.pitStep", "10") ], 3));
+      const t0 = parseHM(k.pitT0), step = n(k.pitStep), rate = n(k.rate);
+      const rows = [];
+      for (let i = 0; i < 8; i++) {
+        const vv = n(k.pitStart) - rate * step * i;
+        rows.push({ warn: vv < 0, cells:[ t0 == null ? "–" : hm(t0 + step * i, true), fmt(vv, 1), vv < 0 ? "empty" : "" ] });
+      }
+      kids.push(table(["Time", "Volume m³", ""], rows));
+      const emptyAt = rate > 0 ? n(k.pitStart) / rate : NaN;
+      kids.push(outLine("Tank empty at", t0 == null || !isFinite(emptyAt) ? "–" : hm(t0 + emptyAt, true), "in "+dur(emptyAt), true));
+      kids.push(note("Best interpretation: the sheet's 22.8, 15.7, 8.7, 1.6, −5.5 falls about 7.07 m³ every 10 min, so the table is volume = start − rate × time. 0.707 m³/min is worked back from those numbers. Tank names and the heel values are placeholders until I can see those cells; they add up to the sheet's 158.7."));
+      wrap.appendChild(section("kill", "5 · Kill mud / tank block", "tanks 7–9, P-mix", kids));
+    }
+    // 6 tank total
+    {
+      const t = state.d.tk;
+      const kids = [note("Active tanks 2–6. Volume in each, and what you cannot pump out.")];
+      t.tanks.forEach((x, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [x.name]), field("Volume (m³)", "tk.tanks."+i+".v", "0"), field("Not usable (m³)", "tk.tanks."+i+".heel", "0", "num") ], 3)));
+      kids.push(outLine("Total volume", fmt(C.tTot, 1)+" m³", "sheet: 83", true));
+      kids.push(outLine("Usable", fmt(C.tUse, 1)+" m³", "sheet: 68", true));
+      kids.push(sub("Transfer / slug"));
+      kids.push(row([ field("Transfer or slug volume (m³)", "tk.xfer", "1.5") ]));
+      kids.push(outLine("Usable left after", fmt(C.tAfter, 1)+" m³", C.tAfter < 0 ? "not enough usable volume" : ""));
+      kids.push(note("Per-tank splits are examples that add up to the sheet's 83 and 68."));
+      wrap.appendChild(section("tk", "6 · Tank total volume", "tanks 2–6", kids));
+    }
+    // 7 centrifuge
+    {
+      const c = state.d.cf;
+      const kids = [note("How long to run the centrifuge on a volume, against one circulation.")];
+      kids.push(row([ field("Centrifuge rate (m³/min)", "cf.rate", "0.65"), field("Volume to run (m³)", "cf.vol", "75") ]));
+      kids.push(row([ field("Circulating volume (m³)", "cf.circ", "75"), field("Pump rate (m³/min)", "cf.pump", "1.16") ]));
+      kids.push(row([ field("Start time (HH:MM)", "cf.start", "12:10", "time") ]));
+      kids.push(outLine("Total centrifuge time", fmt(C.cfMin, 0)+" min", dur(C.cfMin), true));
+      kids.push(outLine("One circulation", fmt(C.cfCirc, 0)+" min", dur(C.cfCirc)));
+      kids.push(outLine("Circulations while running", fmt(C.cfTurn, 2)));
+      kids.push(outLine("Start", C.cfT0 == null ? "–" : hm(C.cfT0)));
+      kids.push(outLine("End", C.cfEnd == null ? "–" : hm(C.cfEnd), "", true));
+      kids.push(note("Best interpretation of the sheet block: total minutes = volume ÷ 0.65, circ time = circulating volume ÷ pump rate, end = start + total."));
+      wrap.appendChild(section("cf", "7 · Centrifuge", "run time", kids));
+    }
+    // 8 totes & brine
+    {
+      const t = state.d.tote;
+      const kids = [note("Salt totes: 1500 kg of salt per tote, each tote adds 0.6 m³ to the volume. Salt kg/m³ is per m³ of finished brine.")];
+      kids.push(sub("Mix totes into fresh water"));
+      kids.push(row([ field("Fresh water (m³)", "tote.water", "50"), field("Totes", "tote.totes", "10") ]));
+      kids.push(outLine("Volume gain", fmt(C.tGain, 1)+" m³", "sheet: 0.6 per tote", true));
+      kids.push(outLine("Final volume", fmt(C.tVol, 1)+" m³", "50 + 6 = 56 on the sheet"));
+      kids.push(outLine("Salt in brine", fmt(C.tConc, 0)+" kg/m³", "≈ "+fmt(C.tRho, 0)+" kg/m³ · freezes at "+fmt(C.tFz, 1)+" °C", true));
+      if (C.tConc > 317) kids.push(note("⚠ Above about 317 kg/m³ the salt will not all dissolve."));
+      kids.push(sub("Total tote to mix"));
+      kids.push(row([ field("End salt (kg/m³)", "tote.end", "311", "num"), field("Start salt (kg/m³)", "tote.start", "117", "num"), field("Volume (m³)", "tote.vol", "56.4") ], 3));
+      kids.push(outLine("Totes to mix", fmt(C.tNeed, 1), "(end − start) × volume ÷ 1500 · sheet: 7.3", true));
+      kids.push(note("At exactly 56 m³ this gives 7.2; 7.3 on the sheet fits a volume of about 56.4 (shown rounded to 56). I'm assuming that."));
+      kids.push(sub("Brine density → salt → freeze point"));
+      kids.push(row([ field("Brine density (kg/m³)", "tote.rho", "1100") ]));
+      kids.push(outLine("Salt", fmt(C.rSalt, 1)+" kg/m³", "", true));
+      kids.push(outLine("Freeze point", fmt(C.rFz, 1)+" °C", "", true));
+      const rows = [1006, 1030, 1060, 1090, 1120, 1140, 1162].map((r) => ({ cells:[ String(r), fmt(saltOf(r), r < 1020 ? 2 : 0), fmt(freezeOf(r), 1) ] }));
+      kids.push(table(["Density kg/m³", "Salt kg/m³", "Freeze °C"], rows));
+      kids.push(note("Sheet end points: 1006 → 8.56 kg/m³, −0.6 °C and 1162 → 251, −18.6 °C. The salt curve is fitted to those two points; freeze points come from standard salt-water data. Here 1006 gives −0.5 and 1162 gives −18.6."));
+      kids.push(sub("Blend two brines"));
+      const bl = (title, a, b, r) => {
+        kids.push(note(title));
+        kids.push(row([ field(state.d.tote.b[a].name+" weight (kg/m³)", "tote.b."+a+".w", "1100"), field("Volume (m³)", "tote.b."+a+".v", "10") ]));
+        kids.push(row([ field(state.d.tote.b[b].name+" weight (kg/m³)", "tote.b."+b+".w", "1100"), field("Volume (m³)", "tote.b."+b+".v", "10") ]));
+        kids.push(outLine("Blend "+state.d.tote.b[a].name+" + "+state.d.tote.b[b].name, fmt(r.w, 0)+" kg/m³", fmt(r.v, 1)+" m³ · "+fmt(r.salt, 0)+" kg/m³ salt · freezes "+fmt(r.fz, 1)+" °C", true));
+      };
+      bl("Brine 1 / 3", 0, 1, C.b13);
+      bl("Brine 2 / 4", 2, 3, C.b24);
+      kids.push(note("Guess: the sheet's 'Brine 1/3' and '2/4' blocks read as two pairs of brines blended together. Their cells were not readable, so check this one against the sheet."));
+      wrap.appendChild(section("tote", "8 · Totes & brine", "salt, freeze point", kids));
+    }
+    // 9 water pumps
+    {
+      const kids = [note("Time to fill with each water pump, and with both together.")];
+      kids.push(row([ field("Volume to fill (m³)", "wp.vol", "50"), field("Water pump 2 (m³/min)", "wp.p2", "0.69"), field("Honda (m³/min)", "wp.honda", "0.80") ], 3));
+      kids.push(outLine("Water pump 2", dur(C.wA), fmt(C.wA, 1)+" min", true));
+      kids.push(outLine("Honda", dur(C.wB), fmt(C.wB, 1)+" min", true));
+      kids.push(outLine("Both together", dur(C.wBoth), fmt(C.wRate, 2)+" m³/min", true));
+      wrap.appendChild(section("wp", "9 · Water pump rates", "fill time", kids));
+    }
+
+    wrap.appendChild(el("p", { style:Object.assign({}, small, { padding:"0 2px" }) }, ["This is a mock-up so you can try the layout and the numbers. Nothing here has been added to the main Bottoms Up page yet."]));
+    root.appendChild(wrap);
+
+    if (focusKey) {
+      const nx = root.querySelector('[data-k="'+focusKey+'"]');
+      if (nx) { nx.focus(); try { nx.setSelectionRange(selS, selE); } catch (e) {} }
+      window.scrollTo(0, scrollY);
+    }
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
