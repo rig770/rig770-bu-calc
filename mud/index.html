@@ -97,10 +97,7 @@ button,input,select{font:inherit}
     blendBase: "840", blendTarget: "1150",
     bar: { w0:"1470", w1:"1650", v:"8", sg:"4100", sack:"40" },
     tri: [ { name:"Fluid 1", w:"1350", v:"8.8" }, { name:"Fluid 2", w:"950", v:"8" }, { name:"Fluid 3", w:"1280", v:"5" } ],
-    pm: { circ:"75", pump:"1.16", prem:"22", start:"12:10", rate:"0.70696", per10:"2.63", tankV:"22.18" },
-    kill: { pm: [ { name:"P-mix 1/4", a:"13.4", b:"2.8" }, { name:"P-mix 2/5", a:"19.3", b:"3.8" }, { name:"P-mix 3/6", a:"24.4", b:"4.5" } ], pmUse:"45.2",
-      tanks: [ { name:"Tank 7", v:"10" }, { name:"Tank 8", v:"20" }, { name:"Tank 9", v:"20" } ], heel:"10.5", other:"6.0",
-      rate:"0.70696", pitStart:"22.8", pitT0:"02:15", pitStep:"10" },
+    pm: { circ:"75", pump:"1.16", prem:"22.18", start:"12:10", rate:"0.70696", per10:"2.63" },
     tk: { tanks: [ { name:"Tank 2", v:"0" }, { name:"Tank 3", v:"17" }, { name:"Tank 4", v:"14.3" }, { name:"Tank 5", v:"14.6" }, { name:"Tank 6", v:"24.9" } ],
       transfer:"5.2", slug:"7", heel:"15" },
     cf: { rate:"0.65", start:"02:15" },
@@ -108,8 +105,36 @@ button,input,select{font:inherit}
     wp: { vol:"50", p2:"0.69", honda:"0.80" }
   });
 
-  const state = { skin: loadSkin(), d: DEF(), open: {} };
-  const SECS = ["blend","bar","tri","pm","kill","tk","cf","tote","wp"];
+  const UNUSABLE_KEY = "rig770-mud-unusable";
+  const UNUSABLE_PATHS = ["tk.heel"]; // locked, saved on this device; Jeff may later hard-code per-tank figures
+
+  function loadUnusable() {
+    try { const v = JSON.parse(localStorage.getItem(UNUSABLE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; }
+    catch (e) { return {}; }
+  }
+  function applyUnusable(obj) {
+    const stored = loadUnusable();
+    UNUSABLE_PATHS.forEach((path) => {
+      if (stored[path] == null || String(stored[path]).trim() === "") return;
+      const ks = path.split("."); const last = ks.pop();
+      const parent = ks.reduce((o, k) => o[k], obj);
+      if (parent) parent[last] = String(stored[path]);
+    });
+  }
+  function saveUnusable() {
+    try {
+      const o = loadUnusable();
+      UNUSABLE_PATHS.forEach((path) => {
+        const ks = path.split("."); const last = ks.pop();
+        o[path] = ks.reduce((x, k) => x[k], state.d)[last];
+      });
+      localStorage.setItem(UNUSABLE_KEY, JSON.stringify(o));
+    } catch (e) {}
+  }
+
+  const state = { skin: loadSkin(), d: DEF(), open: {}, editUnusable: false };
+  applyUnusable(state.d);
+  const SECS = ["blend","bar","tri","pm","tk","cf","tote","wp"];
   SECS.forEach((k) => state.open[k] = true);
   let CALC = {};
 
@@ -162,6 +187,37 @@ button,input,select{font:inherit}
         el("span", { style:lab }, [label]),
         el("input", { type:"text", inputmode: kind==="time"?"text":"decimal", autocomplete:"off", placeholder:ph||"", value:v, "data-k":path, "aria-label":label,
           style: bad ? inpNeed : inp, onInput:(e)=>{ setp(path, e.target.value); render(); } })
+      ]);
+    }
+    function lockedField(label, path, ph, kind) {
+      const v = getp(path);
+      kind = kind || "num";
+      const locked = !state.editUnusable;
+      if (locked) {
+        const box = { width:"100%", background:outBg, color:s.text, border:"2px solid "+s.cardBorder, borderRadius:Math.min(s.radius,10)+"px", padding:"8px 8px", fontSize:"16px", fontFamily:s.num, minWidth:"0", minHeight:"40px" };
+        return el("div", { style:{ minWidth:"0" } }, [
+          el("span", { style:lab }, ["🔒 "+label]),
+          el("div", { "data-out":"1", style:box, "aria-label":label+" (locked)" }, [v === "" ? "–" : String(v)])
+        ]);
+      }
+      let bad = false;
+      if (kind === "pos") bad = !(n(v) > 0 && has(v));
+      else if (kind === "num") bad = !has(v);
+      return el("div", { style:{ minWidth:"0" } }, [
+        el("span", { style:lab }, ["🔓 "+label]),
+        el("input", { type:"text", inputmode:"decimal", autocomplete:"off", placeholder:ph||"", value:v, "data-k":path, "aria-label":label,
+          style: bad ? inpNeed : inp, onInput:(e)=>{ setp(path, e.target.value); saveUnusable(); render(); } })
+      ]);
+    }
+    function unusableToggle() {
+      return el("button", { type:"button", style:{
+        display:"flex", alignItems:"center", justifyContent:"center", gap:"6px",
+        minHeight:"36px", width:"100%", padding:"6px 8px", cursor:"pointer",
+        background: state.editUnusable ? s.accent : s.chipOffBg, color: state.editUnusable ? s.on : s.text,
+        border:"1.5px solid "+(state.editUnusable ? s.accent : s.text),
+        borderRadius: Math.max(s.chipRadius,6)+"px", fontWeight:"700", fontSize:"12px"
+      }, onClick:()=>{ state.editUnusable = !state.editUnusable; if (!state.editUnusable) saveUnusable(); render(); } }, [
+        state.editUnusable ? "🔓 Unusable volume — tap when done to lock it" : "🔒 Unusable volume is locked — tap to edit"
       ]);
     }
     function chip(title, fn, sub) {
@@ -234,7 +290,7 @@ button,input,select{font:inherit}
       state.d.tri.forEach((f) => { if (n(f.w) > 0 && n(f.v) > 0) { mass += n(f.w) * n(f.v); vol += n(f.v); } });
       C.triW = vol > 0 ? mass / vol : NaN; C.triV = vol;
     }
-    // 6. tank total (before 5, because T-usable uses it)
+    // 5. tank total
     {
       const t = state.d.tk; let tanks = 0;
       t.tanks.forEach((x) => { tanks += n(x.v); });
@@ -250,22 +306,13 @@ button,input,select{font:inherit}
       C.pmCircMin = n(p.pump) > 0 ? n(p.circ) / n(p.pump) : NaN;
       C.pmT0 = t0;
     }
-    // 5. kill mud / tank block
-    {
-      const k = state.d.kill; let a = 0, b = 0, tt = 0;
-      k.pm.forEach((x) => { a += n(x.a); b += n(x.b); });
-      k.tanks.forEach((x) => { tt += n(x.v); });
-      C.kA = a; C.kB = b; C.kPm = a + b; C.kPmUse = n(k.pmUse);
-      C.k79 = tt; C.k79Use = Math.max(0, tt - n(k.heel));
-      C.kT = C.kPmUse + C.k79Use + C.tUse + n(k.other);
-    }
-    // 7. centrifuge
+    // 6. centrifuge
     {
       const c = state.d.cf, r = n(c.rate), t0 = parseHM(c.start);
       C.cfMin = r > 0 ? C.tTot / r : NaN;
       C.cfT0 = t0; C.cfEnd = t0 == null ? null : t0 + C.cfMin;
     }
-    // 8. totes / brine
+    // 7. totes / brine
     {
       const t = state.d.tote;
       const W = n(t.water), N = n(t.totes);
@@ -277,7 +324,7 @@ button,input,select{font:inherit}
       C.tNeed = isFinite(C.tRaw) ? Math.ceil(C.tRaw * 10 - 1e-9) / 10 : NaN;
       C.rSalt = saltOf(n(t.rho)); C.rFz = freezeOf(n(t.rho));
     }
-    // 9. water pumps
+    // 8. water pumps
     {
       const w = state.d.wp, V = n(w.vol), a = n(w.p2), b = n(w.honda);
       C.wA = a > 0 ? V / a : NaN; C.wB = b > 0 ? V / b : NaN; C.wBoth = a + b > 0 ? V / (a + b) : NaN; C.wRate = a + b;
@@ -300,7 +347,7 @@ button,input,select{font:inherit}
     wrap.appendChild(row([
       chip("Expand all", ()=>SECS.forEach((k)=>state.open[k]=true)),
       chip("Collapse all", ()=>SECS.forEach((k)=>state.open[k]=false)),
-      chip("Reset examples", ()=>{ state.d = DEF(); })
+      chip("Reset examples", ()=>{ state.d = DEF(); applyUnusable(state.d); })
     ], 3));
 
     const fluidRows = (list, base) => list.map((f, i) => row([
@@ -346,12 +393,12 @@ button,input,select{font:inherit}
       kids.push(outLine("Final volume", fmt(C.triV, 1)+" m³", "", true));
       wrap.appendChild(section("tri", "3 · Triple mixer", "3 fluids", kids));
     }
-    // 4 premix
+    // 4 pumpable premix
     {
       const p = state.d.pm;
-      const kids = [note("Premix into the circulating system. The sheet's own numbers are shown beside each result.")];
+      const kids = [note("Enter the pumpable premix volume — the volume you can actually pump, not the total sitting in the tank.")];
       kids.push(row([ field("Circulating volume (m³)", "pm.circ", "75"), field("Pump rate (m³/min)", "pm.pump", "1.16") ]));
-      kids.push(row([ field("Premix volume (m³)", "pm.prem", "22"), field("Start time (HH:MM)", "pm.start", "12:10", "time") ]));
+      kids.push(row([ field("Pumpable premix (m³)", "pm.prem", "22.18"), field("Start time (HH:MM)", "pm.start", "12:10", "time") ]));
       kids.push(sub("Premix addition rate"));
       kids.push(row([ field("m³ per 10 min (Gary's cell)", "pm.per10", "2.63"), field("Premix draw (m³/min)", "pm.rate", "0.70696") ]));
       kids.push(outLine("m³ per 10 min", fmt(C.pmPer10, 2)+" m³", "sheet: 2.63 (Gary's cell)", true));
@@ -359,66 +406,36 @@ button,input,select{font:inherit}
       kids.push(outLine("min per m³", fmt(C.pmMinPerM3, 2)+" min", "sheet: 1.41 = 1 ÷ draw rate", true));
       kids.push(outLine("m³ per hour", fmt(C.pmHr, 2)+" m³", "sheet: 42.42 = draw rate × 60", true));
       kids.push(outLine("One circulation", dur(C.pmCircMin), fmt(C.pmCircMin, 1)+" min for "+fmt(n(p.circ), 0)+" m³ at "+fmt(n(p.pump), 2)+" m³/min"));
-      kids.push(sub("Premix volume vs time"));
-      kids.push(row([ field("Premix volume at start (m³)", "pm.tankV", "22.18", "num") ]));
-      const r = n(p.rate), v0 = n(p.tankV);
+      kids.push(sub("Pumpable premix vs time"));
+      const r = n(p.rate), v0 = n(p.prem);
+      const emptyAt = r > 0 && v0 >= 0 ? v0 / r : NaN;
       const rows = [{ warn:false, cells:["Start", C.pmT0 == null ? "–" : hm(C.pmT0), fmt(v0, 2)] }];
       [30, 60, 90, 120, 150, 180].forEach((m) => {
         const vv = v0 - r * m;
         rows.push({ warn: vv < 0, cells:[ m % 60 ? (m/60)+" hr" : (m/60)+" hr", C.pmT0 == null ? "–" : hm(C.pmT0 + m), fmt(vv, 1) ] });
       });
       rows[1].cells[0] = "½ hr";
-      kids.push(table(["Elapsed", "Clock", "Premix m³"], rows));
-      kids.push(note("Sheet: 22.18, 1.0, −20.2, −41.4, −62.7, −83.9, −105.1 at 12:10, 12:40 … 15:10. Orange = below zero (the tank would be empty)."));
-      kids.push(note("Not reproduced by a formula: the 2.63 and 1.32 cells, and the 0.707 m³/min draw. I could not get them from 75, 1.16 and 22 with any simple combination, so they are inputs. 0.70696 is the draw that reproduces 42.42 m³/hr, 1.41 min/m³ and every row of the table."));
-      wrap.appendChild(section("pm", "4 · Premix additions", "rates & timetable", kids));
+      kids.push(table(["Elapsed", "Clock", "Pumpable m³"], rows));
+      kids.push(outLine("Empty at", C.pmT0 == null || !isFinite(emptyAt) ? "–" : hm(C.pmT0 + emptyAt), "in "+dur(emptyAt), true));
+      kids.push(note("The sheet had both 22 m³ and a 22.18 m³ start on the time table. Those are now one Pumpable premix box. The example is 22.18 so the table still matches the sheet: 22.18, 1.0, −20.2, −41.4, −62.7, −83.9, −105.1 at 12:10, 12:40 … 15:10. Orange = below zero (already empty)."));
+      kids.push(note("Not reproduced by a formula: the 2.63 and 1.32 cells, and the 0.707 m³/min draw. They are inputs. 0.70696 is the draw that reproduces 42.42 m³/hr, 1.41 min/m³ and every row of the table."));
+      wrap.appendChild(section("pm", "4 · Pumpable premix", "rates & timetable", kids));
     }
-    // 5 kill mud / tank block
-    {
-      const k = state.d.kill;
-      const kids = [note("Kill mud block. P-mix tank rows (two columns each), then tanks 7–9, then the totals.")];
-      kids.push(sub("P-mix tank"));
-      k.pm.forEach((t, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [t.name]), field("Column 1 (m³)", "kill.pm."+i+".a", "0", "num"), field("Column 2 (m³)", "kill.pm."+i+".b", "0", "num") ], 3)));
-      kids.push(outLine("Column totals", fmt(C.kA, 1)+" | "+fmt(C.kB, 1), "sheet: 57.1 | 11.1"));
-      kids.push(outLine("P-mix total", fmt(C.kPm, 1)+" m³", "sheet: 68.2 = 57.1 + 11.1", true));
-      kids.push(row([ field("P-mix usable (m³)", "kill.pmUse", "45.2", "num") ]));
-      kids.push(sub("Tanks 7–9"));
-      k.tanks.forEach((t, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [t.name]), field("Volume (m³)", "kill.tanks."+i+".v", "0", "num") ], 2)));
-      kids.push(row([ field("Not usable, HH-1 (m³)", "kill.heel", "10.5", "num") ]));
-      kids.push(outLine("Total tanks 7–9", fmt(C.k79, 1)+" m³", "sheet: 50", true));
-      kids.push(outLine("Usable tanks 7–9", fmt(C.k79Use, 1)+" m³", "sheet: 39.5", true));
-      kids.push(sub("T-usable"));
-      kids.push(row([ field("Other usable, not itemised (m³)", "kill.other", "6.0", "num") ]));
-      kids.push(outLine("T-usable", fmt(C.kT, 1)+" m³", "sheet: 158.7", true));
-      kids.push(note("T-usable = P-mix usable + usable tanks 7–9 + usable tanks 2–6 (section 6) + the 'other' box. The three parts add to 152.7, and the sheet's 158.7 needs 6.0 more that I can't find on the sheet, so that is an input. The sheet's 45.2 and 39.5 don't come from the columns either (57.1 − 11.1 = 46.0, 50 − 10 = 40), so P-mix usable and the HH-1 not-usable amount are inputs too."));
-      kids.push(sub("P-mix volume vs time"));
-      kids.push(row([ field("Volume now (m³)", "kill.pitStart", "22.8", "num"), field("Start time (HH:MM)", "kill.pitT0", "02:15", "time"), field("Step (min)", "kill.pitStep", "10") ], 3));
-      kids.push(row([ field("Draw (m³/min)", "kill.rate", "0.70696") ]));
-      const t0 = parseHM(k.pitT0), step = n(k.pitStep), rate = n(k.rate);
-      const rows = [];
-      for (let i = 0; i < 7; i++) {
-        const vv = n(k.pitStart) - rate * step * i;
-        rows.push({ warn: vv < 0, cells:[ (step * i) + " min", t0 == null ? "–" : hm(t0 + step * i, true), fmt(vv, 1) ] });
-      }
-      kids.push(table(["Elapsed", "Time", "Volume m³"], rows));
-      const emptyAt = rate > 0 ? n(k.pitStart) / rate : NaN;
-      kids.push(outLine("Empty at", t0 == null || !isFinite(emptyAt) ? "–" : hm(t0 + emptyAt, true), "in "+dur(emptyAt), true));
-      kids.push(note("Sheet: 22.8, 15.7, 8.7, 1.6, −5.5, −12.5, −19.6 from 2:15 AM. Matches with a draw of 0.70696 m³/min, the same draw as the premix section."));
-      wrap.appendChild(section("kill", "5 · Kill mud / tank block", "P-mix, tanks 7–9", kids));
-    }
-    // 6 tank total
+    // 5 tank total
     {
       const t = state.d.tk;
       const kids = [note("Tanks 2–6, plus the transfer and slug volumes.")];
       t.tanks.forEach((x, i) => kids.push(row([ el("div", { style:{ alignSelf:"end", fontSize:"13px", paddingBottom:"10px", fontWeight:"700" } }, [x.name]), field("Volume (m³)", "tk.tanks."+i+".v", "0", "num") ], 2)));
-      kids.push(row([ field("Transfer (m³)", "tk.transfer", "5.2", "num"), field("Slug (m³)", "tk.slug", "7", "num"), field("Not usable (m³)", "tk.heel", "15", "num") ], 3));
+      kids.push(row([ field("Transfer (m³)", "tk.transfer", "5.2", "num"), field("Slug (m³)", "tk.slug", "7", "num") ], 2));
+      kids.push(unusableToggle());
+      kids.push(row([ lockedField("Not usable (m³)", "tk.heel", "15", "num") ], 1));
       kids.push(outLine("Tanks 2–6", fmt(C.tTanks, 1)+" m³", "sheet tanks: 0, 17, 14.3, 14.6, 24.9"));
       kids.push(outLine("Total volume", fmt(C.tTot, 1)+" m³", "sheet: 83 = tanks + transfer 5.2 + slug 7", true));
       kids.push(outLine("Usable", fmt(C.tUse, 1)+" m³", "sheet: 68", true));
-      kids.push(note("The total matches the sheet (70.8 + 5.2 + 7 = 83). The 15 m³ not usable is worked back from the sheet's usable 68, so it is an input."));
-      wrap.appendChild(section("tk", "6 · Tank total volume", "tanks 2–6", kids));
+      kids.push(note("The total matches the sheet (70.8 + 5.2 + 7 = 83). Not usable (15 m³ on the sheet, worked back from usable 68) stays the same for everyone: it is saved on this device and stays locked unless you unlock it. Reset examples will not change it. There is no separate unusable box on premix or brine — premix is entered as the pumpable volume."));
+      wrap.appendChild(section("tk", "5 · Tank total volume", "tanks 2–6", kids));
     }
-    // 7 centrifuge
+    // 6 centrifuge
     {
       const kids = [note("Centrifuge the whole tank volume (section 6 total).")];
       kids.push(row([ field("Centrifuge rate (m³/min)", "cf.rate", "0.65"), field("Start time (HH:MM)", "cf.start", "02:15", "time") ]));
@@ -428,9 +445,9 @@ button,input,select{font:inherit}
       kids.push(outLine("Circ time", isFinite(C.cfMin) ? Math.floor(cm / 60) + ":" + String(cm % 60).padStart(2, "0") : "–", "sheet: 2:07 (h:mm)", true));
       kids.push(outLine("Start time", C.cfT0 == null ? "–" : hm(C.cfT0, true)));
       kids.push(outLine("End circ", C.cfEnd == null ? "–" : hm(C.cfEnd, true, true), "sheet: 4:22 AM", true));
-      wrap.appendChild(section("cf", "7 · Centrifuge", "run time", kids));
+      wrap.appendChild(section("cf", "6 · Centrifuge", "run time", kids));
     }
-    // 8 totes & brine
+    // 7 totes & brine
     {
       const t = state.d.tote;
       const kids = [note("Tote = 1500 kg of salt. Each tote adds 0.6 m³ to the volume.")];
@@ -452,16 +469,16 @@ button,input,select{font:inherit}
       kids.push(outLine("Freeze point", fmt(C.rFz, 1)+" °C", "", true));
       kids.push(table(["Density kg/m³", "Salt kg/m³", "Freeze °C"], BRINE.slice(1).map((r) => ({ cells:[ String(r[0]), r[1].toFixed(2).replace(/0$/, "").replace(/\.$/, ""), r[2].toFixed(1) ] }))));
       kids.push(note("Table copied from the sheet as read. The 1030 row (−2.1 °C) was marked unsure. Between rows the calculator interpolates; above 1162 it extends the last slope and stops at −21.1 °C."));
-      wrap.appendChild(section("tote", "8 · Totes & brine", "salt, freeze point", kids));
+      wrap.appendChild(section("tote", "7 · Totes & brine", "salt, freeze point", kids));
     }
-    // 9 water pumps
+    // 8 water pumps
     {
       const kids = [note("Time to fill with each water pump, and with both together.")];
       kids.push(row([ field("Volume to fill (m³)", "wp.vol", "50"), field("Water pump 2 (m³/min)", "wp.p2", "0.69"), field("Honda (m³/min)", "wp.honda", "0.80") ], 3));
       kids.push(outLine("Water pump 2", dur(C.wA), fmt(C.wA, 1)+" min", true));
       kids.push(outLine("Honda", dur(C.wB), fmt(C.wB, 1)+" min", true));
       kids.push(outLine("Both together", dur(C.wBoth), fmt(C.wRate, 2)+" m³/min", true));
-      wrap.appendChild(section("wp", "9 · Water pump rates", "fill time", kids));
+      wrap.appendChild(section("wp", "8 · Water pump rates", "fill time", kids));
     }
 
     wrap.appendChild(el("p", { style:Object.assign({}, small, { padding:"0 2px" }) }, ["This is a mock-up so you can try the layout and the numbers. Nothing here has been added to the main Bottoms Up page yet."]));
