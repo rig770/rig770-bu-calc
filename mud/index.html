@@ -113,11 +113,26 @@ button,input,select{font:inherit}
     },
     cf: { rate:"0.65", start:"02:15" },
     tote: { water:"50", totes:"10", end:"311", start:"117", b13:"56", b24:"0", rho:"1100" },
-    wp: { vol:"50", p2:"0.69", honda:"0.80" }
+    wp: { vol:"50", p2:"0.69", honda:"0.80" },
+    mixes: [ { rows: [ { w:"", v:"" }, { w:"", v:"" } ] } ]
   });
 
   const UNUSABLE_KEY = "rig770-mud-unusable";
   const VOL_KEY = "rig770-mud-tank-vol";
+  const MIX_KEY = "rig770-mud-mixes";
+  const emptyMix = () => ({ rows: [ { w:"", v:"" }, { w:"", v:"" } ] });
+  function saveMixes() {
+    try { sessionStorage.setItem(MIX_KEY, JSON.stringify(state.d.mixes)); } catch (e) {}
+  }
+  function loadMixes(obj) {
+    try {
+      const v = JSON.parse(sessionStorage.getItem(MIX_KEY) || "null");
+      if (!Array.isArray(v)) return;
+      obj.mixes = v.map((m) => ({
+        rows: (m && Array.isArray(m.rows) && m.rows.length ? m.rows : emptyMix().rows).map((r) => ({ w: String((r && r.w) != null ? r.w : ""), v: String((r && r.v) != null ? r.v : "") }))
+      }));
+    } catch (e) {}
+  }
   const GROUPS = [
     { key:"tanks", label:"Tanks 1–9", item:"Tank" },
     { key:"premix", label:"Premix 1–6", item:"Premix" },
@@ -162,12 +177,14 @@ button,input,select{font:inherit}
   function applyPersisted(obj) {
     applyMap(obj, loadJSON(localStorage, UNUSABLE_KEY), unusablePaths(obj));
     applyMap(obj, loadJSON(sessionStorage, VOL_KEY), Object.keys(volumeSnapshot(obj)));
+    loadMixes(obj);
   }
 
   const state = { skin: loadSkin(), d: DEF(), open: {}, editUnusable: false };
   applyPersisted(state.d);
-  const SECS = ["blend","bar","pm","tk","cf","tote","wp"];
+  const SECS = ["blend","mixes","bar","pm","tk","cf","tote","wp"];
   SECS.forEach((k) => state.open[k] = true);
+  state.open.mixes = false; // Mud mixing starts collapsed
   let CALC = {};
 
   function getp(path) { return path.split(".").reduce((o, k) => o[k], state.d); }
@@ -175,6 +192,7 @@ button,input,select{font:inherit}
     const ks = path.split("."); const last = ks.pop();
     ks.reduce((o, k) => o[k], state.d)[last] = v;
     if (/\.v$/.test(path) && path.indexOf("tk.") === 0) saveVolumes();
+    if (path.indexOf("mixes.") === 0) saveMixes();
   }
 
   function el(tag, attrs, kids) {
@@ -312,6 +330,14 @@ button,input,select{font:inherit}
       C.oil = NaN;
       if (vol > 0 && base > 0 && tgt > base && C.blendW > tgt) C.oil = vol * (C.blendW - tgt) / (tgt - base);
     }
+    // mixes (independent blends)
+    {
+      C.mixes = (state.d.mixes || []).map((m) => {
+        let mass = 0, vol = 0;
+        (m.rows || []).forEach((r) => { if (n(r.w) > 0 && n(r.v) > 0) { mass += n(r.w) * n(r.v); vol += n(r.v); } });
+        return { w: vol > 0 ? mass / vol : NaN, v: vol };
+      });
+    }
     // 2. barite
     {
       const b = state.d.bar, w0 = n(b.w0), w1 = n(b.w1), v = n(b.v), sg = n(b.sg);
@@ -380,7 +406,7 @@ button,input,select{font:inherit}
     wrap.appendChild(row([
       chip("Expand all", ()=>SECS.forEach((k)=>state.open[k]=true)),
       chip("Collapse all", ()=>SECS.forEach((k)=>state.open[k]=false)),
-      chip("Reset examples", ()=>{ const keep = loadJSON(localStorage, UNUSABLE_KEY); state.d = DEF(); applyMap(state.d, keep, unusablePaths(state.d)); try { sessionStorage.removeItem(VOL_KEY); } catch (e) {} })
+      chip("Reset examples", ()=>{ const keep = loadJSON(localStorage, UNUSABLE_KEY); state.d = DEF(); applyMap(state.d, keep, unusablePaths(state.d)); try { sessionStorage.removeItem(VOL_KEY); sessionStorage.removeItem(MIX_KEY); } catch (e) {} })
     ], 3));
 
     const fluidRows = (list, base) => list.map((f, i) => {
@@ -412,6 +438,39 @@ button,input,select{font:inherit}
         : outLine("Base oil to add", "–", "needs target between the base oil and the blend weight"));
       wrap.appendChild(section("blend", "1 · Mud blending", "2+ fluids", kids));
     }
+    // Mud mixing — multiple independent mixes, no cap
+    {
+      const kids = [note("Each mix is its own blend, so one person can track two volumes and someone else three or more at the same time. Add as many mixes as you want, and as many weight and volume rows as you want in each mix — there is no limit. A mix needs at least one row.")];
+      (state.d.mixes || []).forEach((mix, mi) => {
+        const res = C.mixes[mi] || { w: NaN, v: 0 };
+        kids.push(el("div", { style:{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:"6px", marginTop:"4px" } }, [
+          el("div", { style:Object.assign({}, lab, { margin:"0", fontWeight:"700", color:s.text }) }, ["Mix "+(mi+1)]),
+          el("button", { type:"button", "aria-label":"Remove mix "+(mi+1), style:{
+            minHeight:"32px", padding:"4px 8px", cursor:"pointer", fontSize:"12px", fontWeight:"700",
+            background:s.chipOffBg, color:s.text, border:"1.5px solid "+s.text,
+            borderRadius: Math.max(s.chipRadius,6)+"px"
+          }, onClick:()=>{ state.d.mixes.splice(mi, 1); saveMixes(); render(); } }, ["Remove mix"])
+        ]));
+        mix.rows.forEach((rw, ri) => {
+          const w = field("Weight (kg/m³)", "mixes."+mi+".rows."+ri+".w", "1200");
+          const v = field("Volume (m³)", "mixes."+mi+".rows."+ri+".v", "10");
+          if (mix.rows.length <= 1) { kids.push(row([w, v])); return; }
+          const rm = el("button", { type:"button", "aria-label":"Remove row "+(ri+1)+" from mix "+(mi+1), style:{
+            alignSelf:"end", minHeight:"40px", minWidth:"40px", padding:"6px", cursor:"pointer",
+            background:s.chipOffBg, color:s.text, border:"1.5px solid "+s.text,
+            borderRadius: Math.max(s.chipRadius,6)+"px", fontWeight:"800", fontSize:"16px"
+          }, onClick:()=>{ mix.rows.splice(ri, 1); saveMixes(); render(); } }, ["×"]);
+          kids.push(el("div", { style:{ display:"grid", gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr) 40px", gap:"6px" } }, [w, v, rm]));
+        });
+        kids.push(row([
+          chip("+ Add row", ()=>{ mix.rows.push({ w:"", v:"" }); saveMixes(); }),
+        ], 1));
+        kids.push(outLine("Blended weight", isFinite(res.w) ? fmt(res.w, 0)+" kg/m³" : "–", "this mix only", true));
+        kids.push(outLine("Total volume", fmt(res.v, 1)+" m³", "this mix only", true));
+      });
+      kids.push(chip("+ Add mix", ()=>{ if (!state.d.mixes) state.d.mixes = []; state.d.mixes.push(emptyMix()); saveMixes(); }, (state.d.mixes||[]).length+" mix"+((state.d.mixes||[]).length===1?"":"es")));
+      wrap.appendChild(section("mixes", "Mud mixing", "multiple mixes", kids));
+    }
     // 2 barite
     {
       const b = state.d.bar;
@@ -431,9 +490,9 @@ button,input,select{font:inherit}
       kids.push(row([ field("Circulating volume (m³)", "pm.circ", "75"), field("Pump rate (m³/min)", "pm.pump", "1.16") ]));
       kids.push(row([ field("Pumpable premix (m³)", "pm.prem", "22.18"), field("Start time (HH:MM)", "pm.start", "12:10", "time") ]));
       kids.push(sub("Premix addition rate"));
-      kids.push(row([ field("m³ per 10 min (Gary's cell)", "pm.per10", "2.63"), field("Premix draw (m³/min)", "pm.rate", "0.70696") ]));
-      kids.push(outLine("m³ per 10 min", fmt(C.pmPer10, 2)+" m³", "sheet: 2.63 (Gary's cell)", true));
-      kids.push(outLine("m³ per 5 min", fmt(C.pmPer5, 2)+" m³", "sheet: 1.32 (Scottie's cell) = half of the 10 min", true));
+      kids.push(row([ field("Per 10 min (m³)", "pm.per10", "2.63"), field("Premix draw (m³/min)", "pm.rate", "0.70696") ]));
+      kids.push(outLine("Per 10 min", fmt(C.pmPer10, 2)+" m³", "sheet: 2.63", true));
+      kids.push(outLine("Per 5 min", fmt(C.pmPer5, 2)+" m³", "sheet: 1.32 = half of the 10 min", true));
       kids.push(outLine("min per m³", fmt(C.pmMinPerM3, 2)+" min", "sheet: 1.41 = 1 ÷ draw rate", true));
       kids.push(outLine("m³ per hour", fmt(C.pmHr, 2)+" m³", "sheet: 42.42 = draw rate × 60", true));
       kids.push(outLine("One circulation", dur(C.pmCircMin), fmt(C.pmCircMin, 1)+" min for "+fmt(n(p.circ), 0)+" m³ at "+fmt(n(p.pump), 2)+" m³/min"));
