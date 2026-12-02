@@ -92,6 +92,8 @@ button,input,select{font:inherit}
 
   function loadSkin() { try { const v = localStorage.getItem("rig770-skin"); if (v && SKINS[v]) return v; } catch (e) {} return "hud"; }
   function saveSkin(k) { try { localStorage.setItem("rig770-skin", k); } catch (e) {} }
+  function loadWide() { try { return localStorage.getItem("rig770-wide") === "1"; } catch (e) {} return false; }
+  function saveWide(on) { try { localStorage.setItem("rig770-wide", on ? "1" : "0"); } catch (e) {} }
 
   const DEF = () => ({
     blend: [ { name:"Mud A", w:"1270", v:"50.4" }, { name:"Mud B", w:"950", v:"12" } ],
@@ -336,7 +338,7 @@ button,input,select{font:inherit}
     } catch (e) {}
   }
 
-  const state = { skin: loadSkin(), d: DEF(), open: {}, editUnusable: false, resetArm: false, touched: false };
+  const state = { skin: loadSkin(), wide: loadWide(), d: DEF(), open: {}, editUnusable: false, resetArm: false, touched: false };
   applyPersisted(state.d);
   const SECS = ["blend","mixes","bar","pm","tk","cf","tote","wp"];
   SECS.forEach((k) => state.open[k] = true);
@@ -372,6 +374,7 @@ button,input,select{font:inherit}
     const selS = focusKey ? ae.selectionStart : null, selE = focusKey ? ae.selectionEnd : null;
     const scrollY = window.scrollY;
 
+    const wide = !!state.wide;
     document.body.style.background = s.pageBg;
     document.body.style.color = s.text;
     document.body.style.fontFamily = s.body;
@@ -380,10 +383,10 @@ button,input,select{font:inherit}
     root.innerHTML = "";
 
     const card = () => ({ background:s.card, border:"1px solid "+s.cardBorder, borderLeft:s.leftBar?"3px solid "+s.accent:"1px solid "+s.cardBorder, boxShadow:s.shadow, borderRadius:s.radius, padding:"10px 10px 12px", display:"flex", flexDirection:"column", gap:"8px" });
-    const lab = { fontSize:"10px", color:s.sub, marginBottom:"2px", display:"block", textTransform:"uppercase", letterSpacing:"0.8px" };
-    const inp = { width:"100%", background:s.input, color:s.inputText, border:"2px solid "+s.inputText, borderRadius:Math.min(s.radius,10)+"px", padding:"8px 8px", fontSize:"16px", fontFamily:s.num, minWidth:"0" };
+    const lab = { fontSize: wide ? "12px" : "10px", color:s.sub, marginBottom:"2px", display:"block", textTransform:"uppercase", letterSpacing:"0.8px" };
+    const inp = { width:"100%", background:s.input, color:s.inputText, border:"2px solid "+s.inputText, borderRadius:Math.min(s.radius,10)+"px", padding: wide ? "10px 12px" : "8px 8px", fontSize: wide ? "18px" : "16px", fontFamily:s.num, minWidth:"0", minHeight: wide ? "48px" : undefined };
     const inpNeed = Object.assign({}, inp, { border:"2px solid #F97316", boxShadow:"0 0 0 3px rgba(249,115,22,.40)" });
-    const h2 = { fontSize:"16px", fontFamily:s.head, fontWeight:"700", letterSpacing:"1px", margin:"0", textTransform:"uppercase", display:"flex", justifyContent:"space-between", gap:"6px", alignItems:"baseline" };
+    const h2 = { fontSize: wide ? "18px" : "16px", fontFamily:s.head, fontWeight:"700", letterSpacing:"1px", margin:"0", textTransform:"uppercase", display:"flex", justifyContent:"space-between", gap:"6px", alignItems:"baseline" };
     const small = { fontSize:"10.5px", color:s.sub, margin:"0", lineHeight:"1.35" };
     const outBg = s.input === "#fff" ? "rgba(26,36,56,.06)" : "rgba(127,127,127,.12)";
 
@@ -406,7 +409,7 @@ button,input,select{font:inherit}
       kind = kind || "num";
       const locked = !state.editUnusable;
       if (locked) {
-        const box = { width:"100%", background:outBg, color:s.text, border:"2px solid "+s.cardBorder, borderRadius:Math.min(s.radius,10)+"px", padding:"8px 8px", fontSize:"16px", fontFamily:s.num, minWidth:"0", minHeight:"40px" };
+        const box = { width:"100%", background:outBg, color:s.text, border:"2px solid "+s.cardBorder, borderRadius:Math.min(s.radius,10)+"px", padding: wide ? "10px 12px" : "8px 8px", fontSize: wide ? "18px" : "16px", fontFamily:s.num, minWidth:"0", minHeight: wide ? "48px" : "40px" };
         const kids = [];
         if (!hideLab) kids.push(el("span", { style:lab }, ["🔒 "+label]));
         kids.push(el("div", { "data-out":"1", style:box, "aria-label":label+" (locked)" }, [(locked ? "🔒 " : "") + (v === "" ? "–" : String(v))]));
@@ -461,7 +464,7 @@ button,input,select{font:inherit}
     function chip(title, fn, sub) {
       return el("button", { type:"button", style:{
         display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:"1px",
-        minHeight:"40px", width:"100%", padding:"6px 4px", cursor:"pointer",
+        minHeight: wide ? "48px" : "40px", width:"100%", padding: wide ? "10px 8px" : "6px 4px", cursor:"pointer",
         background:s.chipOffBg, color:s.text, border:"1.5px solid "+s.text,
         borderRadius: Math.max(s.chipRadius,6)+"px", fontWeight:"700", lineHeight:"1.1"
       }, onClick:()=>{ fn(); render(); } }, [
@@ -576,7 +579,7 @@ button,input,select{font:inherit}
     CALC = C; window.__mud = C;
 
     // =============== UI ===============
-    const wrap = el("div", { style:{ maxWidth:"620px", margin:"0 auto", padding:"8px 8px 24px", display:"flex", flexDirection:"column", gap:"8px" } });
+    const wrap = el("div", { style:{ maxWidth: wide ? "none" : "620px", margin:"0 auto", padding: wide ? "10px 16px 24px" : "8px 8px 24px", display:"flex", flexDirection:"column", gap: wide ? "10px" : "8px" } });
     wrap.appendChild(el("div", { style:{ display:"flex", alignItems:"center", gap:"8px", padding:"4px 2px 2px" } }, [
       el("div", { style:{ flex:"1", minWidth:"0" } }, [
         el("div", { style:{ fontFamily:s.head, fontSize:"20px", letterSpacing:"1.2px", fontWeight:"700", textTransform:"uppercase", lineHeight:"1" } }, ["Fuckin Derrickhands"]),
@@ -592,8 +595,8 @@ button,input,select{font:inherit}
         display:"block", background: on ? s.accent : s.chipOffBg, color: on ? s.on : s.chipOffText,
         border:"1px solid "+(on ? s.accent : s.cardBorder),
         borderBottom: state.skin==="lcd" ? "3px solid #111" : "1px solid "+(on ? s.accent : s.cardBorder),
-        borderRadius:s.chipRadius, padding:"6px 4px", width:"100%", minWidth:0, boxSizing:"border-box",
-        whiteSpace:"normal", overflow:"hidden", textAlign:"center", lineHeight:1.15, fontSize:11,
+        borderRadius:s.chipRadius, padding: wide ? "10px 8px" : "6px 4px", width:"100%", minWidth:0, minHeight: wide ? "48px" : undefined, boxSizing:"border-box",
+        whiteSpace:"normal", overflow:"hidden", textAlign:"center", lineHeight:1.15, fontSize: wide ? 14 : 11,
         cursor: on ? "default" : "pointer",
         fontFamily: state.skin==="steel" ? ANTON : (state.skin==="poster" || state.skin==="lcd" ? BEBAS : s.body),
         letterSpacing: navUpper ? 0.4 : 0, textTransform: navUpper ? "uppercase" : "none",
@@ -609,10 +612,20 @@ button,input,select{font:inherit}
         }
       } }, [label]);
     }
-    wrap.appendChild(el("div", { "aria-label":"Main navigation", style:{ display:"grid", gridTemplateColumns:"repeat(3, minmax(0, 1fr))", gap:"4px" } }, [
+    const wideBtn = el("button", { type:"button", id:"wide-toggle", "aria-pressed": wide ? "true" : "false", "aria-label":"Wide layout for HMI screens", title:"Wide layout for HMI screens", style:{
+      display:"inline-flex", alignItems:"center", justifyContent:"center", gap:"6px",
+      minHeight: wide ? "48px" : "44px", minWidth: wide ? "120px" : "96px", height:"100%",
+      padding:"8px 14px", boxSizing:"border-box", cursor:"pointer",
+      background: wide ? s.accent : s.chipOffBg, color: wide ? s.on : s.text,
+      border:"2px solid "+(wide ? s.accent : s.text), borderRadius: Math.max(s.chipRadius,8)+"px",
+      fontFamily:s.body, fontSize:"16px", fontWeight:"800", letterSpacing:"0.3px", whiteSpace:"nowrap",
+      boxShadow: wide && state.skin==="neon" ? "0 0 10px "+s.accent : "none"
+    }, onClick:()=>{ state.wide = !state.wide; saveWide(state.wide); render(); } }, [wide ? "✓ Wide" : "Wide"]);
+    wrap.appendChild(el("div", { "aria-label":"Main navigation", style:{ display:"grid", gridTemplateColumns:"repeat(3, minmax(0, 1fr)) auto", gap:"4px", alignItems:"stretch" } }, [
       navChip(false, "Drilling", "../index.html#drill"),
       navChip(false, "Running casing", "../index.html#casing"),
-      navChip(true, "Fuckin Derrickhands", null)
+      navChip(true, "Fuckin Derrickhands", null),
+      wideBtn
     ]));
     wrap.appendChild(note("Boxes with an outline are for you to fill in (orange = still empty). Plain shaded lines are worked out for you. kg/m³ and m³ only. The sheet's example values are pre-filled."));
     wrap.appendChild(row([
@@ -620,6 +633,13 @@ button,input,select{font:inherit}
       chip("Collapse all", ()=>SECS.forEach((k)=>state.open[k]=false)),
       chip(state.resetArm ? "Tap again to reset" : "Reset inputs", ()=>{ resetClick(); }, "keeps locked not-usable")
     ], 3));
+    const secGrid = el("div", { "data-layout": wide ? "wide" : "compact", style: wide
+      ? { display:"grid", gridTemplateColumns:"repeat(2, minmax(0,1fr))", gap:"10px", alignItems:"start" }
+      : { display:"flex", flexDirection:"column", gap:"8px" } });
+    const addSec = (node, full) => {
+      if (wide && full) node.style.gridColumn = "1 / -1";
+      secGrid.appendChild(node);
+    };
 
     const fluidRows = (list, base) => list.map((f, i) => {
       const w = field("Fluid "+(i+1)+" weight (kg/m³)", base+"."+i+".w", "1200");
@@ -648,7 +668,7 @@ button,input,select{font:inherit}
       kids.push(isFinite(C.oil)
         ? outLine("Base oil to add", fmt(C.oil, 1)+" m³", "final volume "+fmt(C.blendV + C.oil, 1)+" m³ at "+fmt(n(state.d.blendTarget), 0)+" kg/m³")
         : outLine("Base oil to add", "–", "needs target between the base oil and the blend weight"));
-      wrap.appendChild(section("blend", "1 · Mud blending", "2+ fluids", kids));
+      addSec(section("blend", "1 · Mud blending", "2+ fluids", kids), false);
     }
     // Mud mixing — multiple independent mixes, no cap
     {
@@ -681,7 +701,7 @@ button,input,select{font:inherit}
         kids.push(outLine("Total volume", fmt(res.v, 1)+" m³", "this mix only", true));
       });
       kids.push(chip("+ Add mix", ()=>{ if (!state.d.mixes) state.d.mixes = []; state.d.mixes.push(emptyMix()); saveMixes(); }, (state.d.mixes||[]).length+" mix"+((state.d.mixes||[]).length===1?"":"es")));
-      wrap.appendChild(section("mixes", "Mud mixing", "multiple mixes", kids));
+      addSec(section("mixes", "Mud mixing", "multiple mixes", kids), false);
     }
     // 2 barite
     {
@@ -693,7 +713,7 @@ button,input,select{font:inherit}
       kids.push(outLine("Volume increase", fmt(C.barInc, 1)+" m³", "sheet: 0.6"));
       kids.push(outLine("Approx. end volume", fmt(C.barEnd, 1)+" m³", "sheet: 8.6"));
       kids.push(note("Tonnes = kg ÷ 1000 (sheet 2410 kg = 2.41 t). This is for a bulk silo. 2410 kg only comes out with barite at 4100 kg/m³, which is editable."));
-      wrap.appendChild(section("bar", "2 · Barite additions", "bulk silo", kids));
+      addSec(section("bar", "2 · Barite additions", "bulk silo", kids), false);
     }
     // 3 pumpable premix
     {
@@ -721,7 +741,7 @@ button,input,select{font:inherit}
       kids.push(outLine("Empty at", C.pmT0 == null || !isFinite(emptyAt) ? "–" : hm(C.pmT0 + emptyAt), "in "+dur(emptyAt), true));
       kids.push(note("The sheet had both 22 m³ and a 22.18 m³ start on the time table. Those are now one Pumpable premix box. The example is 22.18 so the table still matches the sheet: 22.18, 1.0, −20.2, −41.4, −62.7, −83.9, −105.1 at 12:10, 12:40 … 15:10. Orange = below zero (already empty)."));
       kids.push(note("Not reproduced by a formula: the 2.63 and 1.32 cells, and the 0.707 m³/min draw. They are inputs. 0.70696 is the draw that reproduces 42.42 m³/hr, 1.41 min/m³ and every row of the table."));
-      wrap.appendChild(section("pm", "3 · Pumpable premix", "rates & timetable", kids));
+      addSec(section("pm", "3 · Pumpable premix", "rates & timetable", kids), false);
     }
     // 4 tank / usable volumes
     {
@@ -748,7 +768,7 @@ button,input,select{font:inherit}
       kids.push(outLine("Overall usable", fmt(C.tUse, 1)+" m³", "total minus not usable", true));
       kids.push(syncInfo());
       kids.push(note("Example defaults from the sheet: tanks 2–6 are 0, 17, 14.3, 14.6 and 24.9 m³. The sheet's Brine 1/3 of 56 m³ is placed on Brine 1 (Brine 2–4 start at 0) because the sheet did not split it. Tanks 1, 7–9 and Premix 1–6 start at 0. Transfer 5.2 and slug 7 are no longer added in, so the old 83 / 68 totals are gone — the centrifuge now uses this overall total. Each not-usable box defaults to 0; the sheet's old combined 15 m³ was not split per tank."));
-      wrap.appendChild(section("tk", "4 · Tank / usable volume", "tanks, premix, brine", kids));
+      addSec(section("tk", "4 · Tank / usable volume", "tanks, premix, brine", kids), true);
     }
     // 5 centrifuge
     {
@@ -760,7 +780,7 @@ button,input,select{font:inherit}
       kids.push(outLine("Circ time", isFinite(C.cfMin) ? Math.floor(cm / 60) + ":" + String(cm % 60).padStart(2, "0") : "–", "hours:minutes"));
       kids.push(outLine("Start time", C.cfT0 == null ? "–" : hm(C.cfT0, true)));
       kids.push(outLine("End circ", C.cfEnd == null ? "–" : hm(C.cfEnd, true, true), "", true));
-      wrap.appendChild(section("cf", "5 · Centrifuge", "run time", kids));
+      addSec(section("cf", "5 · Centrifuge", "run time", kids), false);
     }
     // 6 totes & brine
     {
@@ -793,7 +813,7 @@ button,input,select{font:inherit}
       kids.push(outLine("Freeze point", fmt(C.rFz, 1)+" °C", "", true));
       kids.push(table(["Density kg/m³", "Salt kg/m³", "Freeze °C"], BRINE.slice(1).map((r) => ({ cells:[ String(r[0]), r[1].toFixed(2).replace(/0$/, "").replace(/\.$/, ""), r[2].toFixed(1) ] }))));
       kids.push(note("Table copied from the sheet as read. The 1030 row (−2.1 °C) was marked unsure. Between rows the calculator interpolates; above 1162 it extends the last slope and stops at −21.1 °C."));
-      wrap.appendChild(section("tote", "6 · Totes & brine", "salt, freeze point", kids));
+      addSec(section("tote", "6 · Totes & brine", "salt, freeze point", kids), false);
     }
     // 7 water pumps
     {
@@ -802,9 +822,10 @@ button,input,select{font:inherit}
       kids.push(outLine("Water pump 2", dur(C.wA), fmt(C.wA, 1)+" min", true));
       kids.push(outLine("Honda", dur(C.wB), fmt(C.wB, 1)+" min", true));
       kids.push(outLine("Both together", dur(C.wBoth), fmt(C.wRate, 2)+" m³/min", true));
-      wrap.appendChild(section("wp", "7 · Water pump rates", "fill time", kids));
+      addSec(section("wp", "7 · Water pump rates", "fill time", kids), false);
     }
 
+    wrap.appendChild(secGrid);
     wrap.appendChild(el("button", { type:"button", id:"reset-inputs", style:{ background: state.resetArm ? s.warn : "transparent", color: state.resetArm ? "#141414" : s.text, border:"2px solid "+(state.resetArm ? s.warn : s.sub), borderRadius: Math.min(s.radius,10)+"px", padding:"10px 12px", fontSize:"14px", fontWeight:"700", cursor:"pointer", minHeight:"44px" }, onClick:()=>{ resetClick(); render(); } }, [state.resetArm ? "Tap again to clear all inputs" : "Reset inputs"]));
     wrap.appendChild(el("p", { style:Object.assign({}, small, { padding:"0 2px" }) }, ["Inputs are saved on this device and are still here next time. Reset clears them back to the sheet's example values; the shared not-usable table is left alone."]));
     wrap.appendChild(el("p", { style:Object.assign({}, small, { padding:"0 2px" }) }, ["This is a mock-up so you can try the layout and the numbers. Nothing here has been added to the main Bottoms Up page yet."]));
