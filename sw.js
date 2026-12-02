@@ -1,6 +1,6 @@
-// Rig 770 BU Calc service worker (build fc616875fb)
+// Rig 770 BU Calc service worker (build d943283bca)
 // Pages: network-first so a new build shows on the next open; other files cache-first.
-const VER = "fc616875fb";
+const VER = "d943283bca";
 const CACHE = "bu-calc-" + VER;
 const ASSETS = ["./", "./index.html", "./feedback.js", "./offline-link.js", "./mud/", "./mud/index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", (e) => {
