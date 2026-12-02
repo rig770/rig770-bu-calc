@@ -3,6 +3,7 @@
   var HOST = "https://ntfy.envs.net";
   var TOPIC = "rig770-fb-1bdad6c0261dff06";
   var QUEUE_KEY = "rig770-fb-queue";
+  function store(k) { try { var v = localStorage.getItem(k); return v !== null ? v : sessionStorage.getItem(k); } catch (e) { return null; } }
   var ENDPOINT = HOST + "/" + TOPIC;
 
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -47,13 +48,13 @@
       if (onMud) {
         tab = "Mud";
       } else {
-        var mode = JSON.parse(sessionStorage.getItem("rig770-mode") || "null");
+        var mode = JSON.parse(store("rig770-mode") || "null");
         if (mode === "drill") {
           tab = "Drilling";
-          section = names[JSON.parse(sessionStorage.getItem("rig770-d-sec") || "null")] || "";
+          section = names[JSON.parse(store("rig770-d-sec") || "null")] || "";
         } else {
           tab = "Running casing";
-          section = names[JSON.parse(sessionStorage.getItem("rig770-c-csg") || "null")] || "Intermediate";
+          section = names[JSON.parse(store("rig770-c-csg") || "null")] || "Intermediate";
         }
       }
     } catch (e) { /* ignore */ }

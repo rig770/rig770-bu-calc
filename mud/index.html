@@ -128,21 +128,21 @@ button,input,select{font:inherit}
     return v > 0 ? v : 1500;
   }
   function saveToteKg() {
-    try { sessionStorage.setItem(TOTE_KG_KEY, String(state.d.tote.kg || "1500")); } catch (e) {}
+    try { localStorage.setItem(TOTE_KG_KEY, String(state.d.tote.kg || "1500")); } catch (e) {}
   }
   function loadToteKg(obj) {
     try {
-      const v = sessionStorage.getItem(TOTE_KG_KEY);
+      const v = localStorage.getItem(TOTE_KG_KEY);
       if (v && TOTE_KG_OPTIONS.indexOf(v) >= 0) obj.tote.kg = v;
     } catch (e) {}
   }
   const emptyMix = () => ({ rows: [ { w:"", v:"" }, { w:"", v:"" } ] });
   function saveMixes() {
-    try { sessionStorage.setItem(MIX_KEY, JSON.stringify(state.d.mixes)); } catch (e) {}
+    try { localStorage.setItem(MIX_KEY, JSON.stringify(state.d.mixes)); } catch (e) {}
   }
   function loadMixes(obj) {
     try {
-      const v = JSON.parse(sessionStorage.getItem(MIX_KEY) || "null");
+      const v = JSON.parse(localStorage.getItem(MIX_KEY) || "null");
       if (!Array.isArray(v)) return;
       obj.mixes = v.map((m) => ({
         rows: (m && Array.isArray(m.rows) && m.rows.length ? m.rows : emptyMix().rows).map((r) => ({ w: String((r && r.w) != null ? r.w : ""), v: String((r && r.v) != null ? r.v : "") }))
@@ -186,18 +186,157 @@ button,input,select{font:inherit}
       localStorage.setItem(UNUSABLE_KEY, JSON.stringify(o));
     } catch (e) {}
   }
+  // ---- Shared not-usable table ----
+  // Only this table is shared between devices, with no login, using a tiny free key/value service (keyvalue.immanuel.co).
+  // The record holds just 19 short numbers + a time + an optional short name. Last save wins. Each device also keeps a local copy, so it keeps working offline.
+  const SYNC_BASE = "https://keyvalue.immanuel.co/api/KeyVal/", SYNC_APP = "euzwie5c", SYNC_KEY = "unusablev1";
+  const sync = { status: "", busy: false, last: 0, timer: null };
+  const cleanTxt = (x, max) => String(x == null ? "" : x).replace(/[|,\/\\?#%&+._]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+  function getBy() { try { return cleanTxt(localStorage.getItem(BY_KEY) || "", 12); } catch (e) { return ""; } }
+  function loadMeta() {
+    try { const m = JSON.parse(localStorage.getItem(META_KEY) || "null"); if (m && typeof m === "object") return { t: +m.t || 0, by: cleanTxt(m.by, 12), dirty: !!m.dirty }; } catch (e) {}
+    return { t: 0, by: "", dirty: false };
+  }
+  function saveMeta(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch (e) {} }
+  const valsOf = (obj) => unusablePaths(obj).map((p) => String(p.split(".").reduce((o, k) => o[k], obj)).replace(/[^0-9.\-]/g, "").slice(0, 10));
+  // the host answers 404 for any "." in the URL path, so decimal points travel as "_"
+  const encRec = (vals, t, by) => "1|" + t + "|" + cleanTxt(by, 12) + "|" + vals.map((v) => String(v).replace(/\./g, "_")).join(",");
+  function decRec(s) {
+    if (typeof s !== "string") return null;
+    const a = s.split("|");
+    if (a.length < 4 || a[0] !== "1") return null;
+    const t = +a[1], vals = a.slice(3).join("|").split(",").map((v) => v.replace(/_/g, "."));
+    if (!(t > 0) || vals.length !== unusablePaths(state.d).length) return null;
+    return { t: t, by: cleanTxt(a[2], 12), vals: vals };
+  }
+  function applyVals(obj, vals) {
+    unusablePaths(obj).forEach((path, i) => {
+      const ks = path.split("."); const last = ks.pop();
+      ks.reduce((o, k) => o[k], obj)[last] = vals[i];
+    });
+  }
+  function fetchT(url, opts, ms) {
+    const c = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const to = setTimeout(() => { if (c) c.abort(); }, ms || 8000);
+    return fetch(url, Object.assign({ cache: "no-store" }, opts || {}, c ? { signal: c.signal } : {})).finally(() => clearTimeout(to));
+  }
+  // the free host sometimes answers a request with a 503, so retry those (up to 3 tries); a real network failure is reported at once
+  async function fetchR(url, opts) {
+    let last = null;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await fetchT(url, opts);
+        if (r.ok || (r.status < 500 && r.status !== 429)) return r;
+        last = new Error("http " + r.status);
+      } catch (e) { throw e; }   // no network at all: report offline straight away
+      await new Promise((res) => setTimeout(res, 500 * (i + 1)));
+    }
+    throw last;
+  }
+  async function pushRemote(vals, t, by) {
+    const r = await fetchR(SYNC_BASE + "UpdateValue/" + SYNC_APP + "/" + SYNC_KEY + "/" + encodeURIComponent(encRec(vals, t, by)), { method: "POST", body: "" });
+    if (!r.ok) throw new Error("push " + r.status);
+  }
+  function unusableChanged() {
+    state.touched = true;
+    saveMeta({ t: Date.now(), by: getBy(), dirty: true });
+    clearTimeout(sync.timer);
+    sync.timer = setTimeout(() => { syncNow(); }, 2500);
+  }
+  async function syncNow() {
+    if (sync.busy) return;
+    sync.busy = true;
+    const before = sync.status;
+    let changed = false;
+    try {
+      const r = await fetchR(SYNC_BASE + "GetValue/" + SYNC_APP + "/" + SYNC_KEY);
+      if (!r.ok) throw new Error("get " + r.status);
+      let raw = null;
+      try { raw = await r.json(); } catch (e) { raw = null; }
+      const remote = decRec(raw);
+      const meta = loadMeta();
+      if (remote && remote.t > meta.t) {
+        if (!state.editUnusable) {
+          applyVals(state.d, remote.vals); saveUnusable(); saveMeta({ t: remote.t, by: remote.by, dirty: false }); changed = true;
+        }
+      } else {
+        const vals = valsOf(state.d);
+        const has = vals.some((v) => v !== "" && v !== "0");
+        if (meta.dirty || (!remote && has)) {
+          const t = meta.t > 0 ? meta.t : Date.now();
+          await pushRemote(vals, t, meta.by);
+          saveMeta({ t: t, by: meta.by, dirty: false }); changed = true;
+        }
+      }
+      sync.status = "ok"; sync.last = Date.now();
+    } catch (e) {
+      sync.status = "offline";
+    } finally {
+      sync.busy = false;
+    }
+    if (changed || before !== sync.status) render();
+  }
+  function startSync() {
+    syncNow();
+    setInterval(syncNow, 60000);
+    try { document.addEventListener("visibilitychange", () => { if (!document.hidden) syncNow(); }); window.addEventListener("online", syncNow); window.addEventListener("focus", syncNow); } catch (e) {}
+  }
+  const fmtWhen = (t) => { try { return new Date(t).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }); } catch (e) { return new Date(t).toString(); } };
   function saveVolumes() {
-    try { sessionStorage.setItem(VOL_KEY, JSON.stringify(volumeSnapshot(state.d))); }
+    try { localStorage.setItem(VOL_KEY, JSON.stringify(volumeSnapshot(state.d))); }
     catch (e) {}
   }
+  function applyUnusable(obj, stored) {
+    unusablePaths(obj).forEach((path) => {
+      if (typeof stored[path] !== "string") return;
+      const ks = path.split("."); const last = ks.pop();
+      const parent = ks.reduce((o, k) => o && o[k], obj);
+      if (parent) parent[last] = stored[path];
+    });
+  }
   function applyPersisted(obj) {
-    applyMap(obj, loadJSON(localStorage, UNUSABLE_KEY), unusablePaths(obj));
-    applyMap(obj, loadJSON(sessionStorage, VOL_KEY), Object.keys(volumeSnapshot(obj)));
+    loadAll(obj);
+    applyUnusable(obj, loadJSON(localStorage, UNUSABLE_KEY));
+    applyMap(obj, loadJSON(localStorage, VOL_KEY), Object.keys(volumeSnapshot(obj)));
     loadMixes(obj);
     loadToteKg(obj);
   }
 
-  const state = { skin: loadSkin(), d: DEF(), open: {}, editUnusable: false };
+
+  // ---- Storage ----
+  // Every input on this page is kept on THIS device only (localStorage). The one exception is the locked "Not usable" tank-bottom table,
+  // which is shared between devices (see "Shared not-usable table" below). No logins.
+  const ALL_KEY = "rig770-mud-state", BY_KEY = "rig770-mud-by", META_KEY = "rig770-mud-unusable-meta", MIG_KEY = "rig770-persist-mud-v1";
+  (function migrate() {
+    // one-time: copy anything this tab kept in sessionStorage (older versions) into localStorage
+    try {
+      if (localStorage.getItem(MIG_KEY) === "1") return;
+      [VOL_KEY, MIX_KEY, TOTE_KG_KEY].forEach((k) => { const v = sessionStorage.getItem(k); if (v !== null && localStorage.getItem(k) === null) localStorage.setItem(k, v); });
+      localStorage.setItem(MIG_KEY, "1");
+    } catch (e) {}
+  })();
+  function saveAll() {
+    try { localStorage.setItem(ALL_KEY, JSON.stringify(state.d)); } catch (e) {}
+  }
+  function loadAll(obj) {
+    try {
+      const st = JSON.parse(localStorage.getItem(ALL_KEY) || "null");
+      if (!st || typeof st !== "object") return;
+      const str = (x) => (typeof x === "string" ? x : typeof x === "number" ? String(x) : null);
+      ["blendBase", "blendTarget"].forEach((k) => { const v = str(st[k]); if (v !== null) obj[k] = v; });
+      if (Array.isArray(st.blend) && st.blend.length >= 2) obj.blend = st.blend.map((f) => ({ name: str(f && f.name) || "Fluid", w: str(f && f.w) || "", v: str(f && f.v) || "" }));
+      ["bar", "pm", "cf", "tote", "wp"].forEach((k) => {
+        if (st[k] && typeof st[k] === "object") Object.keys(obj[k]).forEach((f) => { const v = str(st[k][f]); if (v !== null) obj[k][f] = v; });
+      });
+      GROUPS.forEach((g) => {
+        const arr = st.tk && st.tk[g.key];
+        if (Array.isArray(arr)) obj.tk[g.key].forEach((row, i) => { const r = arr[i]; if (r) { const v = str(r.v); if (v !== null) row.v = v; const nm = str(r.name); if (nm !== null) row.name = nm; } });
+      });
+      if (TOTE_KG_OPTIONS.indexOf(obj.tote.kg) < 0) obj.tote.kg = "1500";
+    } catch (e) {}
+  }
+
+  const state = { skin: loadSkin(), d: DEF(), open: {}, editUnusable: false, resetArm: false, touched: false };
   applyPersisted(state.d);
   const SECS = ["blend","mixes","bar","pm","tk","cf","tote","wp"];
   SECS.forEach((k) => state.open[k] = true);
@@ -211,6 +350,7 @@ button,input,select{font:inherit}
     if (/\.v$/.test(path) && path.indexOf("tk.") === 0) saveVolumes();
     if (path.indexOf("mixes.") === 0) saveMixes();
     if (path === "tote.kg") saveToteKg();
+    saveAll();
   }
 
   function el(tag, attrs, kids) {
@@ -278,7 +418,7 @@ button,input,select{font:inherit}
       const kids = [];
       if (!hideLab) kids.push(el("span", { style:lab }, ["🔓 "+label]));
       kids.push(el("input", { type:"text", inputmode:"decimal", autocomplete:"off", placeholder:ph||"", value:v, "data-k":path, "aria-label":label,
-        style: bad ? inpNeed : inp, onInput:(e)=>{ setp(path, e.target.value); saveUnusable(); render(); } }));
+        style: bad ? inpNeed : inp, onInput:(e)=>{ setp(path, e.target.value); saveUnusable(); unusableChanged(); render(); } }));
       return el("div", { style:{ minWidth:"0" } }, kids);
     }
     function unusableToggle() {
@@ -288,8 +428,34 @@ button,input,select{font:inherit}
         background: state.editUnusable ? s.accent : s.chipOffBg, color: state.editUnusable ? s.on : s.text,
         border:"1.5px solid "+(state.editUnusable ? s.accent : s.text),
         borderRadius: Math.max(s.chipRadius,6)+"px", fontWeight:"700", fontSize:"12px"
-      }, onClick:()=>{ state.editUnusable = !state.editUnusable; if (!state.editUnusable) saveUnusable(); render(); } }, [
+      }, onClick:()=>{ state.editUnusable = !state.editUnusable; if (!state.editUnusable) { saveUnusable(); if (state.touched) { state.touched = false; unusableChanged(); syncNow(); } } render(); } }, [
         state.editUnusable ? "🔓 Unusable volume — tap when done to lock it" : "🔒 Unusable volume is locked — tap to edit"
+      ]);
+    }
+    function resetInputs() {
+      const keep = loadJSON(localStorage, UNUSABLE_KEY);
+      state.d = DEF(); applyUnusable(state.d, keep);
+      state.resetArm = false;
+      try { [ALL_KEY, VOL_KEY, MIX_KEY, TOTE_KG_KEY].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    }
+    function resetClick() {
+      if (state.resetArm) { resetInputs(); return; }
+      state.resetArm = true;
+      setTimeout(() => { if (state.resetArm) { state.resetArm = false; render(); } }, 5000);
+    }
+    function syncInfo() {
+      const m = loadMeta();
+      const when = m.t > 0 ? "Last changed " + fmtWhen(m.t) + " by " + (m.by || "device") : "Not changed yet";
+      let st = "Checking for the shared copy…";
+      if (sync.status === "ok") st = "Shared with every device" + (m.dirty ? " · uploading…" : " · up to date") + " · checked " + fmtWhen(sync.last).replace(/^.*, /, "");
+      else if (sync.status === "offline") st = "Offline: showing the last saved copy. Changes upload when you are back online" + (m.dirty ? " (waiting)" : "") + ".";
+      const by = el("input", { type:"text", maxlength:"12", autocomplete:"off", placeholder:"initials (optional)", value:getBy(), "data-k":"by", "aria-label":"Your name or initials (optional)",
+        style: inp, onInput:(e)=>{ try { localStorage.setItem(BY_KEY, cleanTxt(e.target.value, 12)); } catch (err) {} } });
+      return el("div", { id:"unusable-sync", style:{ border:"1px dashed "+s.cardBorder, borderRadius:"6px", padding:"6px 8px", display:"flex", flexDirection:"column", gap:"4px" } }, [
+        el("div", { id:"unusable-last", style:{ fontSize:"13px", fontWeight:"700" } }, [when]),
+        el("div", { id:"unusable-status", style:{ fontSize:"11px", color:s.sub } }, [st]),
+        el("span", { style:lab }, ["Your name or initials, shown with your change (optional)"]),
+        by
       ]);
     }
     function chip(title, fn, sub) {
@@ -452,7 +618,7 @@ button,input,select{font:inherit}
     wrap.appendChild(row([
       chip("Expand all", ()=>SECS.forEach((k)=>state.open[k]=true)),
       chip("Collapse all", ()=>SECS.forEach((k)=>state.open[k]=false)),
-      chip("Reset examples", ()=>{ const keep = loadJSON(localStorage, UNUSABLE_KEY); state.d = DEF(); applyMap(state.d, keep, unusablePaths(state.d)); try { sessionStorage.removeItem(VOL_KEY); sessionStorage.removeItem(MIX_KEY); sessionStorage.removeItem(TOTE_KG_KEY); } catch (e) {} })
+      chip(state.resetArm ? "Tap again to reset" : "Reset inputs", ()=>{ resetClick(); }, "keeps locked not-usable")
     ], 3));
 
     const fluidRows = (list, base) => list.map((f, i) => {
@@ -559,7 +725,7 @@ button,input,select{font:inherit}
     }
     // 4 tank / usable volumes
     {
-      const kids = [note("Enter the volume in each tank, premix pit and brine pit. Not usable is locked and saved on this device — it stays put when you close the app or tap Reset examples.")];
+      const kids = [note("Enter the volume in each tank, premix pit and brine pit. Everything you type here is saved on this device. The locked Not usable column is the one exception: it is shared, so when anyone saves it every device gets it (last save wins), and Reset inputs never touches it.")];
       kids.push(unusableToggle());
       const groupBlock = (g, sums) => {
         kids.push(sub(g.label));
@@ -580,6 +746,7 @@ button,input,select{font:inherit}
       groupBlock(GROUPS[2], C.gBrine);
       kids.push(outLine("Overall total", fmt(C.tTot, 1)+" m³", "tanks + premix + brine", true));
       kids.push(outLine("Overall usable", fmt(C.tUse, 1)+" m³", "total minus not usable", true));
+      kids.push(syncInfo());
       kids.push(note("Example defaults from the sheet: tanks 2–6 are 0, 17, 14.3, 14.6 and 24.9 m³. The sheet's Brine 1/3 of 56 m³ is placed on Brine 1 (Brine 2–4 start at 0) because the sheet did not split it. Tanks 1, 7–9 and Premix 1–6 start at 0. Transfer 5.2 and slug 7 are no longer added in, so the old 83 / 68 totals are gone — the centrifuge now uses this overall total. Each not-usable box defaults to 0; the sheet's old combined 15 m³ was not split per tank."));
       wrap.appendChild(section("tk", "4 · Tank / usable volume", "tanks, premix, brine", kids));
     }
@@ -638,9 +805,12 @@ button,input,select{font:inherit}
       wrap.appendChild(section("wp", "7 · Water pump rates", "fill time", kids));
     }
 
+    wrap.appendChild(el("button", { type:"button", id:"reset-inputs", style:{ background: state.resetArm ? s.warn : "transparent", color: state.resetArm ? "#141414" : s.text, border:"2px solid "+(state.resetArm ? s.warn : s.sub), borderRadius: Math.min(s.radius,10)+"px", padding:"10px 12px", fontSize:"14px", fontWeight:"700", cursor:"pointer", minHeight:"44px" }, onClick:()=>{ resetClick(); render(); } }, [state.resetArm ? "Tap again to clear all inputs" : "Reset inputs"]));
+    wrap.appendChild(el("p", { style:Object.assign({}, small, { padding:"0 2px" }) }, ["Inputs are saved on this device and are still here next time. Reset clears them back to the sheet's example values; the shared not-usable table is left alone."]));
     wrap.appendChild(el("p", { style:Object.assign({}, small, { padding:"0 2px" }) }, ["This is a mock-up so you can try the layout and the numbers. Nothing here has been added to the main Bottoms Up page yet."]));
     root.appendChild(wrap);
 
+    saveAll();
     if (focusKey) {
       const nx = root.querySelector('[data-k="'+focusKey+'"]');
       if (nx) { nx.focus(); try { nx.setSelectionRange(selS, selE); } catch (e) {} }
@@ -649,6 +819,7 @@ button,input,select{font:inherit}
   }
 
   render();
+  startSync();
 })();
 </script>
 <script src="../feedback.js" defer></script>
